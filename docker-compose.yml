@@ -1,5 +1,5 @@
 # Levanta todo junto:  docker compose up --build
-# Antes, copia .env.example a .env y llena los dos secretos.
+# Antes, copia .env.example a .env y llena los secretos.
 services:
   mailpit:                      # Buzón de correo falso para ver los códigos. Solo para pruebas.
     image: axllent/mailpit
@@ -15,6 +15,7 @@ services:
       Jwt__Clave: ${JWT_CLAVE:?Define JWT_CLAVE en el archivo .env}
       Almacenamiento__ClaveCifradoBase64: ${CLAVE_CIFRADO_BASE64:?Define CLAVE_CIFRADO_BASE64 en el archivo .env}
       Almacenamiento__Ruta: /data/archivos
+      ConnectionStrings__ServiciosEstudiantiles: "Host=db;Port=5432;Database=servicios_estudiantiles;Username=app_servicios;Password=${DB_PASSWORD:?Define DB_PASSWORD en el archivo .env}"
       Correo__Host: mailpit
       Correo__Puerto: "1025"
       ConfiarEnProxy: "true"
@@ -22,6 +23,7 @@ services:
       - archivos:/data/archivos
     depends_on:
       - mailpit
+      - db
 
   web:
     image: nginx:alpine
@@ -33,14 +35,19 @@ services:
     depends_on:
       - api
 
-  # Cuando tu compañero tenga lista la base de datos, aquí va el servicio de PostgreSQL 18:
-  # db:
-  #   image: postgres:18
-  #   environment:
-  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-  #   volumes:
-  #     - datos:/var/lib/postgresql
+  db:                           # PostgreSQL 18. No se publica ningún puerto: solo la API puede conectarse.
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en el archivo .env}
+      POSTGRES_DB: servicios_estudiantiles
+    volumes:
+      - datos:/var/lib/postgresql
+      # Los scripts se ejecutan solo la primera vez, en orden alfabético
+      - ./db/00-crear-rol.sql:/docker-entrypoint-initdb.d/00-crear-rol.sql:ro
+      - ./db/01-esquema.sql:/docker-entrypoint-initdb.d/01-esquema.sql:ro
+      - ./db/02-datos-iniciales.sql:/docker-entrypoint-initdb.d/02-datos-iniciales.sql:ro
+      - ./db/03-permisos.sql:/docker-entrypoint-initdb.d/03-permisos.sql:ro
 
 volumes:
   archivos:
-  # datos:
+  datos:

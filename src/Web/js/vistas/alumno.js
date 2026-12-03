@@ -48,7 +48,9 @@ async function misTramites() {
       <div class="acciones"><button type="button" class="peligro" data-cancelar>Cancelar inscripción</button></div>
     </article>`);
 
-  mostrar(`<h2>Mis trámites</h2>${tarjetas.join("") || '<p class="vacio">Aún no te has inscrito a ninguna actividad.</p>'}`);
+  mostrar(`<h2>Mis trámites</h2>
+    <p class="vacio">Además de subir tus documentos aquí, recuerda presentar los originales para cotejo en el Gimnasio UPIICSA.</p>
+    ${tarjetas.join("") || '<p class="vacio">Aún no te has inscrito a ninguna actividad.</p>'}`);
 
   $$("#contenido article").forEach((articulo) => {
     const id = Number(articulo.dataset.id);

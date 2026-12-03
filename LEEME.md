@@ -2,8 +2,8 @@
 
 Todo el código de los módulos: inicio de sesión por código de correo, actividades, inscripciones, documentos,
 pase de lista, servicio médico (nuevo ingreso, valoración, expediente, primeros auxilios, urgencias, campañas),
-reportes, administración y bitácora. Los datos viven **en memoria** (se borran al reiniciar la API) hasta que
-tu compañero conecte PostgreSQL (ver `docs/CONTRATO-BASE-DE-DATOS.md`).
+reportes, administración y bitácora. Los datos se guardan en **PostgreSQL** si configuras la cadena de conexión; si no, viven **en memoria**
+(se borran al reiniciar). Guía completa: `docs/BASE-DE-DATOS.md`.
 
 > Este código se escribió sin poder compilarlo. Lo primero es hacer `dotnet build` y llevar los errores que salgan.
 
@@ -67,8 +67,8 @@ el coach pasa lista; el alumno inicia su nuevo ingreso médico → el médico re
 
 ## 8. Pendientes y decisiones por tomar
 
-- Conectar PostgreSQL (tu compañero) y cambiar los `...EnMemoria` en `Configuracion/RegistroDeServicios.cs`.
+- Instalar PostgreSQL y ejecutar `db/*.sql` (ver `docs/BASE-DE-DATOS.md`).
 - El inicio de sesión es verificación propia por código. El Art. 9 pide autenticación institucional (SSO de Microsoft): confirmar con la UDI si se acepta.
-- Lista definitiva de documentos por trámite (hoy son 4 de prueba, en `TipoDocumentoRepositorioEnMemoria`).
+- Verificar contra el cartel los horarios e instructores de `db/02-datos-iniciales.sql` y fijar el cupo de cada actividad.
 - SMTP institucional real, certificado HTTPS (UDI), pruebas de vulnerabilidad firmadas, manuales y aviso de privacidad.
 - Probar que los PDF se abren en una pestaña nueva con la política de NGINX; si el navegador los bloquea, hay que ajustar `object-src` en `nginx.conf`.

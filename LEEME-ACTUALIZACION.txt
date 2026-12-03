@@ -1,0 +1,9 @@
+ACTUALIZACIÓN: base de datos PostgreSQL + actividades del cartel 2027-1
+
+Contiene solo los archivos nuevos o cambiados. Copia esta carpeta encima de tu repositorio
+(respetando las carpetas src, tests, db, docs) y reemplaza los archivos cuando te pregunte.
+
+Después:
+1. Borra el archivo viejo  docs/CONTRATO-BASE-DE-DATOS.md  (lo reemplaza docs/BASE-DE-DATOS.md).
+2. Sigue la guía  docs/BASE-DE-DATOS.md  (instalar PostgreSQL, ejecutar db/*.sql, paquetes y cadena de conexión).
+3. dotnet build y dotnet test.

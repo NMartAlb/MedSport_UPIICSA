@@ -17,6 +17,10 @@ builder.Services.AgregarSeguridad(builder.Configuration, jwt);
 
 var app = builder.Build();
 
+app.Logger.LogInformation("Almacenamiento de datos: {Modo}",
+    string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("ServiciosEstudiantiles"))
+        ? "EN MEMORIA (se pierde al reiniciar)" : "PostgreSQL");
+
 app.UseMiddleware<ManejadorErroresMiddleware>();
 
 // Encabezados de seguridad para todas las respuestas
