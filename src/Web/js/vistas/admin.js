@@ -80,3 +80,52 @@ export const secciones = [
   { id: "usuarios", titulo: "Usuarios y roles", mostrar: usuarios },
   { id: "bitacora", titulo: "Bitácora de accesos", mostrar: bitacora },
 ];
+
+// ---------- Actividades: ligar la cuenta del coach y fijar el cupo ----------
+async function actividades() {
+  const [lista, usuarios] = await Promise.all([api.get("/api/actividades"), api.get("/api/usuarios")]);
+  const coaches = usuarios.filter((u) => u.rol === "Coach" && u.activo);
+
+  const opciones = (actual) =>
+    `<option value="">— sin cambio —</option>` +
+    coaches.map((c) => `<option value="${c.id}" ${c.id === actual ? "selected" : ""}>${esc(c.nombreCompleto)} (${esc(c.correo)})</option>`).join("");
+
+  mostrar(`<h2>Actividades deportivas</h2>
+    <p class="vacio">El cartel indica el instructor de cada actividad. Aquí se liga la cuenta del coach (para que vea a sus alumnos y revise documentos) y se fija el cupo. Primero da de alta al coach en «Usuarios y roles».</p>
+    <div class="tabla-envoltura"><table><thead><tr><th>Actividad</th><th>Instructor (cartel)</th><th>Cuenta del coach</th><th>Cupo</th><th></th></tr></thead><tbody>
+    ${lista.map((a) => `<tr data-id="${a.id}">
+        <td>${esc(a.nombre)}<br><small>${esc(a.horario)}</small></td>
+        <td>${esc(a.instructor ?? "—")}</td>
+        <td><select class="coach">${opciones(a.coachId)}</select></td>
+        <td><input type="number" class="cupo" min="1" max="500" value="${a.cupoMaximo}"></td>
+        <td><button type="button" data-guardar>Guardar</button></td>
+      </tr>`).join("")}
+    </tbody></table></div>`);
+
+  $("#contenido tbody").addEventListener("click", async (e) => {
+    const boton = e.target.closest("button[data-guardar]");
+    if (!boton) return;
+    const fila = boton.closest("tr");
+    const actividad = lista.find((a) => a.id === Number(fila.dataset.id));
+    const coach = $(".coach", fila).value;
+
+    let listo = false;
+    await intentar(async () => {
+      await api.put(`/api/actividades/${actividad.id}`, {
+        nombre: actividad.nombre,
+        tipo: actividad.tipo,
+        horario: actividad.horario,
+        cupoMaximo: Number($(".cupo", fila).value),
+        tiposDocumentoRequeridos: actividad.tiposDocumentoRequeridos,
+        coachId: coach ? Number(coach) : null,
+      });
+      listo = true;
+    });
+    if (listo) {
+      aviso("Actividad actualizada.");
+      await actividades();
+    }
+  });
+}
+
+secciones.splice(1, 0, { id: "actividades", titulo: "Actividades", mostrar: actividades });

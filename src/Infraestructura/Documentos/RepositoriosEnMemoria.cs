@@ -8,12 +8,13 @@ public class TipoDocumentoRepositorioEnMemoria : RepositorioEnMemoria<TipoDocume
 {
     public TipoDocumentoRepositorioEnMemoria() : base(Semilla()) { }
 
-    // Lista provisional: debe confirmarse con la Coordinación y con el Servicio Médico (RF7).
+    // Requisitos del cartel de actividades deportivas. El original se presenta además en persona para cotejo.
     private static IEnumerable<TipoDocumento> Semilla() => new[]
     {
         new TipoDocumento { Nombre = "Credencial vigente del IPN", Descripcion = "Foto o escaneo legible por ambos lados.", Contexto = ContextoTramite.Actividad },
-        new TipoDocumento { Nombre = "Responsiva firmada", Descripcion = "Carta responsiva de la actividad, con firma.", Contexto = ContextoTramite.Actividad },
-        new TipoDocumento { Nombre = "Certificado de aptitud física", Descripcion = "Expedido por un médico, con fecha reciente.", Contexto = ContextoTramite.Actividad },
+        new TipoDocumento { Nombre = "Horario de clases (SAES)", Descripcion = "Comprobante de horario vigente descargado del SAES.", Contexto = ContextoTramite.Actividad },
+        new TipoDocumento { Nombre = "Vigencia de derechos IMSS", Descripcion = "Constancia de vigencia de derechos vigente.", Contexto = ContextoTramite.Actividad },
+        new TipoDocumento { Nombre = "Certificado médico vigente", Descripcion = "Certificado médico vigente. El original se presenta para cotejo en el Gimnasio UPIICSA.", Contexto = ContextoTramite.Actividad },
         new TipoDocumento { Nombre = "Certificado médico", Descripcion = "Certificado médico para el nuevo ingreso al servicio médico.", Contexto = ContextoTramite.NuevoIngresoMedico }
     };
 }

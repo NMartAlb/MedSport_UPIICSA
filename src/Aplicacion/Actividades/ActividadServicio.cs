@@ -40,6 +40,7 @@ public class ActividadServicio
     public async Task<ActividadDto> CrearAsync(UsuarioActual quien, GuardarActividadSolicitud solicitud)
     {
         ValidarRol(quien);
+        ValidarTipoParaCoach(quien, solicitud);
         await ValidarSolicitudAsync(solicitud);
         var coachId = await ResolverCoachAsync(quien, solicitud.CoachId);
 
@@ -59,6 +60,7 @@ public class ActividadServicio
     {
         ValidarRol(quien);
         var actividad = await ObtenerPropiaAsync(quien, id);
+        ValidarTipoParaCoach(quien, solicitud);
         await ValidarSolicitudAsync(solicitud);
 
         var inscritos = (await _inscripciones.BuscarAsync(i => i.ActividadId == id && !i.Cancelada)).Count;
@@ -91,7 +93,14 @@ public class ActividadServicio
             throw new AccesoDenegadoException("No tienes permiso para administrar actividades.");
     }
 
-    /// El coach solo puede tocar sus actividades; el administrador, cualquiera.
+    /// <summary>Los coaches solo manejan actividades deportivas.</summary>
+    private static void ValidarTipoParaCoach(UsuarioActual quien, GuardarActividadSolicitud solicitud)
+    {
+        if (quien.Rol == Rol.Coach && solicitud.Tipo != TipoActividad.Deportiva)
+            throw new AccesoDenegadoException("Los coaches solo administran actividades deportivas.");
+    }
+
+    /// <summary>El coach solo puede tocar sus actividades; el administrador, cualquiera.</summary>
     private async Task<Actividad> ObtenerPropiaAsync(UsuarioActual quien, int id)
     {
         var actividad = await _actividades.ObtenerAsync(id);
@@ -101,10 +110,11 @@ public class ActividadServicio
         return actividad;
     }
 
-    private async Task<int> ResolverCoachAsync(UsuarioActual quien, int? coachId)
+    /// <summary>Un coach se asigna a sí mismo; el administrador puede ligar un coach o dejarlo sin asignar.</summary>
+    private async Task<int?> ResolverCoachAsync(UsuarioActual quien, int? coachId)
     {
         if (quien.Rol == Rol.Coach) return quien.Id;
-        if (coachId is null) throw new ReglaNegocioException("Indica el coach responsable.");
+        if (coachId is null) return null;
         var coach = await _usuarios.ObtenerAsync(coachId.Value);
         if (coach is null || coach.Rol != Rol.Coach) throw new ReglaNegocioException("El coach indicado no existe.");
         return coach.Id;
@@ -114,8 +124,8 @@ public class ActividadServicio
     {
         if (string.IsNullOrWhiteSpace(s.Nombre) || s.Nombre.Trim().Length is < 3 or > 80)
             throw new ReglaNegocioException("El nombre debe tener entre 3 y 80 caracteres.");
-        if (string.IsNullOrWhiteSpace(s.Horario) || s.Horario.Length > 80)
-            throw new ReglaNegocioException("El horario es obligatorio (máximo 80 caracteres).");
+        if (string.IsNullOrWhiteSpace(s.Horario) || s.Horario.Length > 300)
+            throw new ReglaNegocioException("El horario es obligatorio (máximo 300 caracteres).");
         if (s.CupoMaximo is < 1 or > 500)
             throw new ReglaNegocioException("El cupo debe estar entre 1 y 500.");
         if (!Enum.IsDefined(s.Tipo))
@@ -143,7 +153,13 @@ public class ActividadServicio
     }
 
     private static ActividadDto Mapear(Actividad a, int inscritos, Dictionary<int, string> coaches) =>
-        new(a.Id, a.Nombre, a.Tipo.ToString(), a.Horario, a.CoachId,
-            coaches.TryGetValue(a.CoachId, out var nombre) ? nombre : "Sin asignar",
-            a.CupoMaximo, Math.Max(0, a.CupoMaximo - inscritos), a.TiposDocumentoRequeridos);
+        new(a.Id, a.Nombre, a.Tipo.ToString(), a.Horario, a.CoachId, NombreParaMostrar(a, coaches),
+            a.InstructorNombre, a.CupoMaximo, Math.Max(0, a.CupoMaximo - inscritos), a.TiposDocumentoRequeridos);
+
+    /// <summary>Muestra el nombre de la cuenta del coach; si aún no hay cuenta ligada, el instructor del cartel.</summary>
+    private static string NombreParaMostrar(Actividad a, Dictionary<int, string> coaches)
+    {
+        if (a.CoachId.HasValue && coaches.TryGetValue(a.CoachId.Value, out var nombre)) return nombre;
+        return string.IsNullOrWhiteSpace(a.InstructorNombre) ? "Sin asignar" : a.InstructorNombre;
+    }
 }
