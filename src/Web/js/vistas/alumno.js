@@ -10,12 +10,15 @@ async function actividades() {
   ]);
 
   const inscritas = new Set(mias.map((i) => i.actividadId));
+  const yaTieneActividad = mias.length > 0;
 
   const filas = lista.map((a) => {
     let boton;
 
     if (inscritas.has(a.id)) {
       boton = insignia("Completado").replace("Completado", "Inscrito");
+    } else if (yaTieneActividad) {
+    boton = '<span class="vacio">Limite de actividades alcanzado</span>';
     } else if (a.cupoDisponible === 0) {
       boton = '<span class="vacio">Sin cupo</span>';
     } else {

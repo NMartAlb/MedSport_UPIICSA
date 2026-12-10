@@ -53,6 +53,11 @@ public class InscripcionServicio
             var inscripciones = await _inscripciones.BuscarAsync(i => i.ActividadId == actividadId && !i.Cancelada);
             if (inscripciones.Any(i => i.AlumnoId == alumno.Id))
                 throw new ReglaNegocioException("Ya estás inscrito en esta actividad.");
+
+           var activasAlumno = await _inscripciones.BuscarAsync(i => i.AlumnoId == alumno.Id && !i.Cancelada);
+           if (activasAlumno.Any())
+                throw new ReglaNegocioException("Solo puedes entrar a una actividad a la vez. Debes cancelar tu inscripción actual antes de inscribirte en otra.");
+
             if (inscripciones.Count >= actividad.CupoMaximo)
                 throw new ReglaNegocioException("La actividad ya no tiene cupo disponible.");
 

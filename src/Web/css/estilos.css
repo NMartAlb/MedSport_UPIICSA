@@ -35,9 +35,12 @@ textarea { min-height: 4.5rem; resize: vertical; }
 .barra { display: flex; gap: 1rem; align-items: center; padding: .7rem 1rem; background: var(--guinda); color: #fff; }
 .barra span { margin-left: auto; font-size: .9rem; }
 .barra button { padding: .3rem .7rem; }
-.menu { display: flex; flex-wrap: wrap; gap: .4rem; padding: .6rem 1rem; background: #fff; border-bottom: 1px solid var(--borde); }
-.menu button { background: #fff; color: var(--guinda); border: 1px solid var(--borde); }
-.menu button.activo { background: var(--guinda); color: #fff; border-color: var(--guinda); }
+.menu { padding: .6rem 1rem; background: #fff; border-bottom: 1px solid var(--borde); }
+.menu-toggle { width: 100%; text-align: left; background: var(--guinda); color: #fff; }
+.menu-lista { display: none; flex-direction: column; gap: .4rem; margin-top: .5rem; }
+.menu-lista.abierto { display: flex; }
+.menu-lista button { width: 100%; text-align: left; background: #fff; color: var(--guinda); border: 1px solid var(--borde); }
+.menu-lista button.activo { background: var(--guinda); color: #fff; border-color: var(--guinda); }
 .contenido { max-width: 62rem; margin: 1rem auto; padding: 0 1rem 3rem; }
 
 .aviso { position: fixed; right: 1rem; top: 1rem; max-width: 22rem; padding: .7rem 1rem; border-radius: 8px; color: #fff; z-index: 10; }

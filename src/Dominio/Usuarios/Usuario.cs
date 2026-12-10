@@ -4,6 +4,7 @@ namespace ServiciosEstudiantiles.Dominio.Usuarios;
 
 public class Usuario : Entidad
 {
+    public string? Boleta { get; set; }
     public string Correo { get; set; } = string.Empty;
     public string NombreCompleto { get; set; } = string.Empty;
     public Rol Rol { get; set; }

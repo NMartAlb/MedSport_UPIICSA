@@ -14,7 +14,9 @@ public record CrearContrasenaSolicitud(
     string Correo,
     string TokenRegistro,
     string Contrasena,
-    string? NombreCompleto = null);
+    string? NombreCompleto = null,
+    string? Boleta = null
+    );
 
 public record LoginSolicitud(string Correo, string Contrasena);
 public record LoginRespuesta(string Token, int UsuarioId, string Correo, string NombreCompleto, string Rol);
@@ -164,9 +166,15 @@ public class AutenticacionServicio
 
         if (usuario is null)
         {
+            //Registro de un alumno nuevo: boleta
+            var boleta = solicitud.Boleta?.Trim();
+                if (string.IsNullOrWhiteSpace(boleta))
+                throw new ReglaNegocioException("Debes ingresar tu numero de boleta.");
+
+                if (boleta.Length > 10)
+                    throw new ReglaNegocioException("El numero de boleta no puede superar los 10 caracteres.");
             // Registro de un alumno nuevo: requiere nombre completo.
             var nombreCompleto = solicitud.NombreCompleto?.Trim();
-
             if (string.IsNullOrWhiteSpace(nombreCompleto))
                 throw new ReglaNegocioException("Debes ingresar tu nombre completo.");
 
@@ -178,6 +186,7 @@ public class AutenticacionServicio
             {
                 Correo = correo,
                 NombreCompleto = nombreCompleto,
+                Boleta = boleta,
                 Rol = Rol.Alumno,
                 HashContrasena = _hasheador.Hashear(solicitud.Contrasena)
             });

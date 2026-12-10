@@ -24,19 +24,37 @@ async function iniciar() {
 
   const { secciones } = await import(archivo);
   const menu = $("#menu");
-  menu.innerHTML = secciones.map((s) => `<button type="button" data-id="${s.id}">${s.titulo}</button>`).join("");
+ 
+    menu.innerHTML = `
+    <button type="button" id="menu-toggle" class="menu-toggle" aria-expanded="false"></button>
+    <div id="menu-lista" class="menu-lista">
+      ${secciones.map((s) => `<button type="button" data-id="${s.id}">${s.titulo}</button>`).join("")}
+    </div>
+  `;
+
+  const toggle = $("#menu-toggle");
+  const lista = $("#menu-lista");
 
   async function abrir(id) {
     const seccion = secciones.find((s) => s.id === id);
-    marcarActiva(menu, id);
+    marcarActiva(lista, id);
+    toggle.textContent = `${seccion.titulo} ▾`;
+    lista.classList.remove("abierto");
+    toggle.setAttribute("aria-expanded", "false");
     $("#contenido").textContent = "Cargando…";
     await intentar(() => seccion.mostrar(sesion));
   }
 
-  menu.addEventListener("click", (e) => {
+  toggle.addEventListener("click", () => {
+    const abierto = lista.classList.toggle("abierto");
+    toggle.setAttribute("aria-expanded", String(abierto));
+  });
+
+  lista.addEventListener("click", (e) => {
     const boton = e.target.closest("button[data-id]");
     if (boton) abrir(boton.dataset.id);
   });
+
   await abrir(secciones[0].id);
 }
 

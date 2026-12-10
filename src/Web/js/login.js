@@ -99,7 +99,8 @@ $("#form-contrasena").addEventListener("submit", (e) => {
       correo: correoRegistro,
       tokenRegistro,
       contrasena: f.contrasena.value,
-      nombreCompleto: f.nombreCompleto.value.trim()
+      nombreCompleto: f.nombreCompleto.value.trim(),
+      boleta: f.boleta.value.trim(),
     });
 
     f.reset();
