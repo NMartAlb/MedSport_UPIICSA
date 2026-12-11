@@ -6,35 +6,65 @@ using ServiciosEstudiantiles.Dominio.Comun;
 namespace ServiciosEstudiantiles.Infraestructura.Persistencia;
 
 /// <summary>
-/// Repositorio que guarda en PostgreSQL. Cumple el mismo contrato (IRepositorio) que el repositorio en memoria,
-/// por eso los servicios no se enteran del cambio. Los filtros (Expression) se convierten solos en consultas SQL parametrizadas.
+/// Repositorio que guarda en PostgreSQL.
+/// Permite personalizar la consulta base para cargar relaciones
+/// mediante Include sin modificar el contrato IRepositorio.
 /// </summary>
-public abstract class RepositorioEf<T> : IRepositorio<T> where T : Entidad
+public abstract class RepositorioEf<T> : IRepositorio<T>
+    where T : Entidad
 {
     protected AppDbContext Contexto { get; }
 
-    protected RepositorioEf(AppDbContext contexto) => Contexto = contexto;
+    protected RepositorioEf(AppDbContext contexto)
+    {
+        Contexto = contexto;
+    }
 
-    public async Task<T?> ObtenerAsync(int id) =>
-        await Contexto.Set<T>().FirstOrDefaultAsync(e => e.Id == id);
+    /// <summary>
+    /// Consulta base. Los repositorios especializados pueden
+    /// sobrescribirla para incluir relaciones de navegación.
+    /// </summary>
+    protected virtual IQueryable<T> ConsultaBase()
+    {
+        return Contexto.Set<T>();
+    }
 
-    public async Task<IReadOnlyList<T>> ListarAsync() =>
-        await Contexto.Set<T>().ToListAsync();
+    public async Task<T?> ObtenerAsync(int id)
+    {
+        return await ConsultaBase()
+            .FirstOrDefaultAsync(e => e.Id == id);
+    }
 
-    public async Task<IReadOnlyList<T>> BuscarAsync(Expression<Func<T, bool>> filtro) =>
-        await Contexto.Set<T>().Where(filtro).ToListAsync();
+    public async Task<IReadOnlyList<T>> ListarAsync()
+    {
+        return await ConsultaBase()
+            .ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<T>> BuscarAsync(
+        Expression<Func<T, bool>> filtro)
+    {
+        return await ConsultaBase()
+            .Where(filtro)
+            .ToListAsync();
+    }
 
     public async Task<T> AgregarAsync(T entidad)
     {
         Contexto.Set<T>().Add(entidad);
+
         await Contexto.SaveChangesAsync();
+
         return entidad;
     }
 
     public async Task ActualizarAsync(T entidad)
     {
         if (Contexto.Entry(entidad).State == EntityState.Detached)
+        {
             Contexto.Set<T>().Update(entidad);
+        }
+
         await Contexto.SaveChangesAsync();
     }
 }

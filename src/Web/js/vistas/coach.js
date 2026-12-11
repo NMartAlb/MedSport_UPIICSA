@@ -3,6 +3,108 @@ import { api } from "../api.js";
 import { $, esc, mostrar, fecha, intentar, insignia, aviso } from "../ui.js";
 import { panelRevision, descargarArchivo } from "./comun.js";
 
+// ---------- Horarios estructurados: solo lectura ----------
+
+const diasSemana = [
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+  "Domingo",
+];
+
+function horaCorta(valor) {
+  const texto = String(valor ?? "");
+  return /^\d{2}:\d{2}/.test(texto)
+    ? texto.slice(0, 5)
+    : texto;
+}
+
+function horariosHtml(actividad) {
+  const horarios = Array.isArray(actividad.horarios)
+    ? actividad.horarios
+    : [];
+
+  if (!horarios.length) {
+    return `<span class="vacio">${esc(
+      actividad.horario || "Horario por confirmar"
+    )}</span>`;
+  }
+
+  // Agrupar los días que comparten horario y grupo.
+  const grupos = new Map();
+
+  horarios.forEach((h) => {
+    const clave = `${h.grupo ?? ""}|${h.horaInicio}|${h.horaFin}`;
+
+    if (!grupos.has(clave)) {
+      grupos.set(clave, {
+        grupo: h.grupo,
+        horaInicio: h.horaInicio,
+        horaFin: h.horaFin,
+        dias: [],
+      });
+    }
+
+    const grupo = grupos.get(clave);
+
+    if (!grupo.dias.includes(h.dia)) {
+      grupo.dias.push(h.dia);
+    }
+  });
+
+  // Ordenar los días y unir los consecutivos.
+  function diasAgrupados(dias) {
+    const ordenados = [...new Set(dias)]
+      .sort((a, b) => diasSemana.indexOf(a) - diasSemana.indexOf(b));
+
+    const rangos = [];
+    let inicio = 0;
+
+    for (let i = 1; i <= ordenados.length; i++) {
+      const anterior = diasSemana.indexOf(ordenados[i - 1]);
+      const actual = diasSemana.indexOf(ordenados[i]);
+
+      if (i === ordenados.length || actual !== anterior + 1) {
+        const tramo = ordenados.slice(inicio, i);
+
+        rangos.push(
+          tramo.length > 1
+            ? `${tramo[0]} a ${tramo[tramo.length - 1]}`
+            : tramo[0]
+        );
+
+        inicio = i;
+      }
+    }
+
+    return rangos.join(", ");
+  }
+
+  return `
+    <div class="horarios-lectura">
+      ${[...grupos.values()].map((h) => `
+        <div class="horario-bloque">
+          <strong>${esc(diasAgrupados(h.dias))}</strong>
+          ${h.grupo
+            ? `<span> · ${esc(h.grupo)}</span>`
+            : ""
+          }
+          <div>
+            ${esc(horaCorta(h.horaInicio))}
+            -
+            ${esc(horaCorta(h.horaFin))}
+          </div>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+// ---------- Actividades del coach ----------
+
 async function cargarMias() {
   // La API filtra las actividades por el coach autenticado.
   return api.get("/api/actividades");
@@ -22,7 +124,7 @@ async function misActividades() {
     <tr>
       <td>${esc(a.nombre)}</td>
       <td>${esc(a.deporte)}</td>
-      <td>${esc(a.horario)}</td>
+      <td>${horariosHtml(a)}</td>
       <td>${a.cupoMaximo - a.cupoDisponible} / ${a.cupoMaximo}</td>
     </tr>
   `);
@@ -52,6 +154,8 @@ async function misActividades() {
     }
   `);
 }
+
+// ---------- Alumnos inscritos ----------
 
 async function inscritos() {
   const mias = await intentar(() => cargarMias());
@@ -119,6 +223,7 @@ async function inscritos() {
 }
 
 // ---------- Pase de lista ----------
+
 async function paseLista() {
   const mias = await intentar(() => cargarMias());
 

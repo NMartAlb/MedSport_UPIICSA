@@ -1,3 +1,4 @@
+
 import { api } from "../api.js";
 import { $, esc, mostrar, aviso, fecha, intentar, insignia } from "../ui.js";
 import { panelRevision, panelReportes, selectorAlumno, campanasHtml } from "./comun.js";
@@ -7,41 +8,248 @@ const TIPOS_SANGRE = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 // ---------- Valoración médica ----------
 async function valoracion() {
   mostrar(`<h2>Valoración médica</h2>
-    <div class="tarjeta" id="buscador"></div><div id="detalle"></div>`);
+    <div class="tarjeta" id="buscador"></div>
+    <div id="detalle"></div>`);
 
   selectorAlumno($("#buscador"), { alElegir: cargar });
 
   async function cargar(alumno) {
     await intentar(async () => {
-      const lista = await api.get(`/api/servicio-medico/valoraciones/alumno/${alumno.id}`);
+      const lista = await api.get(
+        `/api/servicio-medico/valoraciones/alumno/${alumno.id}`
+      );
+
       $("#detalle").innerHTML = `
         <form id="form-valoracion" class="tarjeta">
-          <h3>Nueva valoración para ${esc(alumno.nombre)}</h3>
-          <label>Resultado <input name="resultado" maxlength="500" required></label>
-          <label>Observaciones <textarea name="observaciones" maxlength="1000"></textarea></label>
-          <button type="submit">Guardar valoración</button>
-        </form>
-        <h3>Valoraciones anteriores</h3>
-        ${lista.map((v) => `<article class="tarjeta"><strong>${fecha(v.fecha)}</strong>
-            <p>${esc(v.resultado)}</p>${v.observaciones ? `<p>${esc(v.observaciones)}</p>` : ""}</article>`).join("") || '<p class="vacio">Sin valoraciones registradas.</p>'}`;
+          <h3 id="titulo-valoracion">Nueva valoración para ${esc(alumno.nombre)}</h3>
 
-      $("#form-valoracion").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const f = e.target.elements;
-        let listo = false;
-        await intentar(async () => {
-          await api.post("/api/servicio-medico/valoraciones", {
-            alumnoId: alumno.id, resultado: f.resultado.value, observaciones: f.observaciones.value,
+          <div class="fila-formulario">
+            <label>Peso (kg)
+              <input name="pesoKg" type="number" min="0.01" max="999"
+                step="0.01" placeholder="Ej. 70.50">
+            </label>
+
+            <label>Estatura (cm)
+              <input name="estaturaCm" type="number" min="0.01" max="300"
+                step="0.01" placeholder="Ej. 165">
+            </label>
+          </div>
+
+          <div class="fila-formulario">
+            <label>Presión arterial (mmHg)
+              <input name="presionArterial" maxlength="20"
+                placeholder="Ej. 120/80">
+            </label>
+
+            <label>Frecuencia cardiaca (latidos por minuto)
+              <input name="frecuenciaCardiaca" type="number"
+                min="1" max="500" step="1" placeholder="Ej. 75">
+            </label>
+          </div>
+
+          <div class="fila-formulario">
+            <label>Temperatura (°C)
+              <input name="temperaturaC" type="number" min="0.01"
+                max="100" step="0.01" placeholder="Ej. 36.50">
+            </label>
+
+            <label>IMC (calculado automáticamente)
+              <input name="imc" type="text" readonly
+                placeholder="Se calcula con peso y estatura">
+            </label>
+          </div>
+
+          <label>Resultado
+            <textarea name="resultado" maxlength="500" required></textarea>
+          </label>
+
+          <label>Observaciones
+            <textarea name="observaciones" maxlength="1000"></textarea>
+          </label>
+
+          <div class="fila-formulario">
+            <button type="submit" id="btn-guardar-valoracion">
+              Guardar valoración
+            </button>
+            <button type="button" id="btn-cancelar-edicion"
+              class="secundario" hidden>
+              Cancelar edición
+            </button>
+          </div>
+        </form>
+
+        <h3>Valoraciones anteriores</h3>
+
+        <div id="lista-valoraciones">
+          ${lista.map((v) => tarjetaValoracion(v)).join("") ||
+            '<p class="vacio">Sin valoraciones registradas.</p>'}
+        </div>`;
+
+      const formulario = $("#form-valoracion");
+      const f = formulario.elements;
+
+      let valoracionEditando = null;
+
+      function calcularImcVista() {
+        const peso = Number(f.pesoKg.value);
+        const estatura = Number(f.estaturaCm.value);
+
+        if (peso > 0 && estatura > 0) {
+          const metros = estatura / 100;
+          f.imc.value = (peso / (metros * metros)).toFixed(2);
+        } else {
+          f.imc.value = "";
+        }
+      }
+
+      f.pesoKg.addEventListener("input", calcularImcVista);
+      f.estaturaCm.addEventListener("input", calcularImcVista);
+
+      function limpiarFormulario() {
+        formulario.reset();
+        valoracionEditando = null;
+
+        $("#titulo-valoracion").textContent =
+          `Nueva valoración para ${alumno.nombre}`;
+
+        $("#btn-guardar-valoracion").textContent =
+          "Guardar valoración";
+
+        $("#btn-cancelar-edicion").hidden = true;
+
+        calcularImcVista();
+      }
+
+      function editarValoracion(v) {
+        valoracionEditando = v.id;
+
+        f.pesoKg.value = v.pesoKg ?? "";
+        f.estaturaCm.value = v.estaturaCm ?? "";
+        f.presionArterial.value = v.presionArterial ?? "";
+        f.frecuenciaCardiaca.value = v.frecuenciaCardiaca ?? "";
+        f.temperaturaC.value = v.temperaturaC ?? "";
+        f.resultado.value = v.resultado ?? "";
+        f.observaciones.value = v.observaciones ?? "";
+
+        calcularImcVista();
+
+        $("#titulo-valoracion").textContent =
+          `Editando valoración del ${fecha(v.fecha)}`;
+
+        $("#btn-guardar-valoracion").textContent =
+          "Guardar cambios";
+
+        $("#btn-cancelar-edicion").hidden = false;
+
+        formulario.scrollIntoView({
+          behavior: "smooth",
+          block: "start"
+        });
+      }
+
+      $("#btn-cancelar-edicion").addEventListener(
+        "click",
+        limpiarFormulario
+      );
+
+      $("#lista-valoraciones").querySelectorAll("[data-editar]")
+        .forEach((boton) => {
+          boton.addEventListener("click", () => {
+            const id = Number(boton.dataset.editar);
+            const v = lista.find((x) => x.id === id);
+
+            if (v) editarValoracion(v);
           });
+        });
+
+      formulario.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const solicitud = {
+          pesoKg: f.pesoKg.value === ""
+            ? null : Number(f.pesoKg.value),
+
+          estaturaCm: f.estaturaCm.value === ""
+            ? null : Number(f.estaturaCm.value),
+
+          presionArterial: f.presionArterial.value.trim() || null,
+
+          frecuenciaCardiaca: f.frecuenciaCardiaca.value === ""
+            ? null : Number(f.frecuenciaCardiaca.value),
+
+          temperaturaC: f.temperaturaC.value === ""
+            ? null : Number(f.temperaturaC.value),
+
+          resultado: f.resultado.value,
+          observaciones: f.observaciones.value
+        };
+
+        let listo = false;
+
+        await intentar(async () => {
+          if (valoracionEditando !== null) {
+            await api.put(
+              `/api/servicio-medico/valoraciones/${valoracionEditando}`,
+              solicitud
+            );
+          } else {
+            await api.post("/api/servicio-medico/valoraciones", {
+              alumnoId: alumno.id,
+              ...solicitud
+            });
+          }
+
           listo = true;
         });
+
         if (listo) {
-          aviso("Valoración guardada. Se notificó al alumno.");
+          aviso(
+            valoracionEditando !== null
+              ? "Valoración actualizada."
+              : "Valoración guardada. Se notificó al alumno."
+          );
+
           await cargar(alumno);
         }
       });
     });
   }
+}
+
+function tarjetaValoracion(v) {
+  return `
+    <article class="tarjeta">
+      <div class="fila-formulario">
+        <strong>${fecha(v.fecha)}</strong>
+        <button type="button" data-editar="${v.id}">
+          Editar valoración
+        </button>
+      </div>
+
+      <div class="fila-formulario">
+        <p><strong>Peso:</strong> ${v.pesoKg ?? "Sin dato"} kg</p>
+        <p><strong>Estatura:</strong> ${v.estaturaCm ?? "Sin dato"} cm</p>
+      </div>
+
+      <div class="fila-formulario">
+        <p><strong>Presión arterial:</strong> ${esc(v.presionArterial ?? "Sin dato")}</p>
+        <p><strong>Frecuencia cardiaca:</strong> ${v.frecuenciaCardiaca ?? "Sin dato"} lpm</p>
+      </div>
+
+      <div class="fila-formulario">
+        <p><strong>Temperatura:</strong> ${v.temperaturaC ?? "Sin dato"} °C</p>
+        <p><strong>IMC:</strong> ${v.imc ?? "Sin dato"}</p>
+      </div>
+
+      <p><strong>Resultado:</strong></p>
+      <p>${esc(v.resultado)}</p>
+
+      ${v.observaciones
+        ? `<p><strong>Observaciones:</strong></p><p>${esc(v.observaciones)}</p>`
+        : ""}
+
+      <p class="vacio">Personal médico: ${esc(v.medico ?? "Personal médico")}</p>
+    </article>`;
 }
 
 // ---------- Expediente clínico ----------

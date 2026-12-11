@@ -2,7 +2,12 @@ using ServiciosEstudiantiles.Dominio.Comun;
 
 namespace ServiciosEstudiantiles.Dominio.ServicioMedico;
 
-public enum NivelTriage { Verde = 1, Amarillo = 2, Rojo = 3 }
+public enum NivelTriage
+{
+    Verde = 1,
+    Amarillo = 2,
+    Rojo = 3
+}
 
 public class TramiteNuevoIngreso : Entidad
 {
@@ -15,6 +20,14 @@ public class Valoracion : Entidad
     public int AlumnoId { get; set; }
     public int MedicoId { get; set; }
     public DateTimeOffset Fecha { get; set; }
+
+    public decimal? PesoKg { get; set; }
+    public decimal? EstaturaCm { get; set; }
+    public string? PresionArterial { get; set; }
+    public int? FrecuenciaCardiaca { get; set; }
+    public decimal? TemperaturaC { get; set; }
+    public decimal? Imc { get; set; }
+
     public string Resultado { get; set; } = string.Empty;
     public string? Observaciones { get; set; }
 }

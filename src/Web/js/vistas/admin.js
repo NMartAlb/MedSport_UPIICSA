@@ -1,8 +1,6 @@
-
 import { api } from "../api.js";
 import {
   $,
-  $$,
   esc,
   mostrar,
   aviso,
@@ -18,6 +16,16 @@ const ROLES = [
   "PersonalMedico",
   "Directivo",
   "Administrador"
+];
+
+const DIAS = [
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+  "Domingo"
 ];
 
 const opcionesRol = (seleccionado) =>
@@ -242,35 +250,216 @@ async function bitacora() {
 
 
 // ============================================================
-// ACTIVIDADES Y ASIGNACIÓN DE COACHES
+// FUNCIONES AUXILIARES DE HORARIOS
+// ============================================================
+
+function opcionesDia(seleccionado = "") {
+  return `
+    <option value="">Seleccionar día</option>
+
+    ${DIAS.map((dia) => `
+      <option
+        value="${dia}"
+        ${dia === seleccionado ? "selected" : ""}
+      >
+        ${dia}
+      </option>
+    `).join("")}
+  `;
+}
+
+function normalizarHora(hora) {
+  if (!hora) return "";
+
+  // La API puede devolver TimeOnly como HH:mm:ss.
+  return String(hora).substring(0, 5);
+}
+
+function crearFilaHorario(horario = {}) {
+  return `
+    <div class="fila-horario" style="
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: end;
+      margin: 10px 0;
+      padding: 10px;
+      border: 1px solid var(--borde, #ccc);
+      border-radius: 8px;
+    ">
+      <label>
+        Día
+        <select class="horario-dia">
+          ${opcionesDia(horario.dia ?? "")}
+        </select>
+      </label>
+
+      <label>
+        Grupo (opcional)
+        <input
+          type="text"
+          class="horario-grupo"
+          maxlength="80"
+          value="${esc(horario.grupo ?? "")}"
+          placeholder="Ej. Principiantes"
+        >
+      </label>
+
+      <label>
+        Hora de inicio
+        <input
+          type="time"
+          class="horario-inicio"
+          value="${esc(normalizarHora(horario.horaInicio))}"
+        >
+      </label>
+
+      <label>
+        Hora de fin
+        <input
+          type="time"
+          class="horario-fin"
+          value="${esc(normalizarHora(horario.horaFin))}"
+        >
+      </label>
+
+      <button
+        type="button"
+        class="secundario"
+        data-quitar-horario
+      >
+        Quitar
+      </button>
+    </div>
+  `;
+}
+
+function crearEditorHorarios(horarios = []) {
+  return `
+    <div class="horarios-editor">
+      <div class="horarios-lista">
+        ${horarios.map((h) => crearFilaHorario(h)).join("")}
+      </div>
+
+      <button
+        type="button"
+        class="secundario"
+        data-agregar-horario
+      >
+        + Agregar horario
+      </button>
+    </div>
+  `;
+}
+
+/**
+ * Lee los bloques de horario del editor.
+ * Ignora filas completamente vacías y rechaza filas incompletas.
+ */
+function leerHorarios(editor) {
+  const filas = [
+    ...editor.querySelectorAll(".fila-horario")
+  ];
+
+  const horarios = [];
+
+  for (let i = 0; i < filas.length; i++) {
+    const fila = filas[i];
+
+    const dia = $(".horario-dia", fila).value;
+    const grupo = $(".horario-grupo", fila).value.trim();
+    const horaInicio = $(".horario-inicio", fila).value;
+    const horaFin = $(".horario-fin", fila).value;
+
+    const filaVacia =
+      !dia &&
+      !grupo &&
+      !horaInicio &&
+      !horaFin;
+
+    if (filaVacia) continue;
+
+    if (!dia || !horaInicio || !horaFin) {
+      throw new Error(
+        `Completa el día, la hora de inicio y la hora de fin del bloque ${i + 1}.`
+      );
+    }
+
+    if (horaInicio >= horaFin) {
+      throw new Error(
+        `La hora de inicio debe ser anterior a la hora de fin en el bloque ${i + 1}.`
+      );
+    }
+
+    if (grupo.length > 80) {
+      throw new Error(
+        `El grupo del bloque ${i + 1} no puede superar 80 caracteres.`
+      );
+    }
+
+    horarios.push({
+      dia,
+      grupo: grupo || null,
+      horaInicio,
+      horaFin
+    });
+  }
+
+  return horarios;
+}
+
+function conectarEditorHorarios(contenedor) {
+  contenedor.addEventListener("click", (e) => {
+    const agregar = e.target.closest("[data-agregar-horario]");
+
+    if (agregar) {
+      const editor = agregar.closest(".horarios-editor");
+      const lista = $(".horarios-lista", editor);
+
+      lista.insertAdjacentHTML(
+        "beforeend",
+        crearFilaHorario()
+      );
+
+      return;
+    }
+
+    const quitar = e.target.closest("[data-quitar-horario]");
+
+    if (quitar) {
+      const fila = quitar.closest(".fila-horario");
+      fila.remove();
+    }
+  });
+}
+
+
+// ============================================================
+// ACTIVIDADES
 // ============================================================
 
 async function actividades() {
-  const [lista, usuarios, coaches, deportes] = await Promise.all([
+  const [lista, usuarios, deportes] = await Promise.all([
     api.get("/api/actividades"),
     api.get("/api/usuarios"),
-    api.get("/api/deportes/coaches"),
     api.get("/api/deportes")
   ]);
 
+  // Solo se ofrecen cuentas activas cuyo rol sea Coach.
   const coachesActivos = usuarios.filter(
     (u) => u.rol === "Coach" && u.activo
   );
 
-  function opcionesCoach(actividad) {
-    const autorizados = coaches.filter((c) =>
-      c.deportes.some((d) => d.id === actividad.deporteId)
-    );
-
+  function opcionesCoach(actividad = null) {
     return `
       <option value="">Sin asignar</option>
 
-      ${autorizados.map((c) => `
+      ${coachesActivos.map((c) => `
         <option
-          value="${c.coachId}"
-          ${c.coachId === actividad.coachId ? "selected" : ""}
+          value="${c.id}"
+          ${actividad?.coachId === c.id ? "selected" : ""}
         >
-          ${esc(c.coach)}
+          ${esc(c.nombreCompleto)}
         </option>
       `).join("")}
     `;
@@ -291,8 +480,9 @@ async function actividades() {
       <h3>Registrar nueva actividad</h3>
 
       <p class="vacio">
-        Puedes utilizar un deporte del catálogo o registrar uno nuevo
-        directamente al crear la actividad.
+        Puedes utilizar un deporte del catálogo o registrar uno nuevo.
+        El coach que administra la actividad y el instructor que la imparte
+        son datos independientes.
       </p>
 
       <form id="form-actividad">
@@ -342,7 +532,16 @@ async function actividades() {
 
         <div class="fila-formulario">
           <label>
-            Horario
+            Instructor
+            <input
+              name="instructorNombre"
+              maxlength="120"
+              placeholder="Nombre de quien imparte la actividad"
+            >
+          </label>
+
+          <label>
+            Horario (texto original)
             <input
               name="horario"
               maxlength="300"
@@ -364,22 +563,22 @@ async function actividades() {
           </label>
 
           <label>
-            Coach
+            Coach que administra
             <select name="coachId" id="coach-nuevo">
-              <option value="">Sin asignar</option>
-              ${coachesActivos.map((c) => `
-                <option value="${c.id}">
-                  ${esc(c.nombreCompleto)}
-                </option>
-              `).join("")}
+              ${opcionesCoach()}
             </select>
           </label>
         </div>
 
-        <p id="ayuda-coach" class="vacio">
-          Para un deporte existente, solo podrás asignar coaches
-          previamente autorizados.
+        <h4>Horarios estructurados</h4>
+
+        <p class="vacio">
+          Registra cada día y bloque de horario por separado.
+          Puedes indicar el grupo cuando existan diferentes niveles
+          o categorías.
         </p>
+
+        ${crearEditorHorarios()}
 
         <button type="submit">
           Registrar actividad
@@ -390,9 +589,9 @@ async function actividades() {
     <h3>Actividades registradas</h3>
 
     <p class="vacio">
-      Aquí puedes asignar a cada actividad un coach autorizado
-      para impartir el deporte correspondiente.
-      También puedes dejar una actividad sin coach.
+      Puedes modificar los horarios, el instructor, el coach responsable
+      y el cupo. Los horarios estructurados se utilizan para detectar
+      cruces entre actividades del mismo coach.
     </p>
 
     <div class="tabla-envoltura">
@@ -401,8 +600,9 @@ async function actividades() {
           <tr>
             <th>Actividad</th>
             <th>Deporte</th>
-            <th>Instructor del cartel</th>
-            <th>Coach asignado</th>
+            <th>Instructor</th>
+            <th>Coach que administra</th>
+            <th>Horarios estructurados</th>
             <th>Cupo</th>
             <th></th>
           </tr>
@@ -412,19 +612,33 @@ async function actividades() {
           ${lista.map((a) => `
             <tr data-id="${a.id}">
               <td>
-                ${esc(a.nombre)}
+                <strong>${esc(a.nombre)}</strong>
                 <br>
-                <small>${esc(a.horario)}</small>
+                <small>
+                  ${esc(a.horario)}
+                </small>
               </td>
 
               <td>${esc(a.deporte)}</td>
 
-              <td>${esc(a.instructor ?? "—")}</td>
+              <td>
+                <input
+                  type="text"
+                  class="instructor"
+                  maxlength="120"
+                  value="${esc(a.instructor ?? "")}"
+                  placeholder="Sin instructor registrado"
+                >
+              </td>
 
               <td>
                 <select class="coach">
                   ${opcionesCoach(a)}
                 </select>
+              </td>
+
+              <td>
+                ${crearEditorHorarios(a.horarios ?? [])}
               </td>
 
               <td>
@@ -450,63 +664,26 @@ async function actividades() {
   `);
 
   // ----------------------------------------------------------
-  // FORMULARIO DE ALTA
+  // CONECTAR EDITORES DE HORARIOS
   // ----------------------------------------------------------
 
   const formulario = $("#form-actividad");
+
+  conectarEditorHorarios(formulario);
+
+  const tabla = $("#contenido tbody");
+
+  conectarEditorHorarios(tabla);
+
+  // ----------------------------------------------------------
+  // FORMULARIO DE ALTA
+  // ----------------------------------------------------------
+
   const modoDeporte = $("#modo-deporte");
   const contenedorExistente = $("#deporte-existente");
   const contenedorNuevo = $("#deporte-nuevo");
   const inputDeporteNuevo = $("#nombre-deporte-nuevo");
   const selectorDeporte = $("#deporte-id");
-  const selectorCoach = $("#coach-nuevo");
-  const ayudaCoach = $("#ayuda-coach");
-
-  function actualizarOpcionesCoach() {
-    const esNuevo = modoDeporte.value === "nuevo";
-
-    const coachAnterior = selectorCoach.value;
-
-    if (esNuevo) {
-      selectorCoach.innerHTML = `
-        <option value="">Sin asignar</option>
-        ${coachesActivos.map((c) => `
-          <option value="${c.id}">
-            ${esc(c.nombreCompleto)}
-          </option>
-        `).join("")}
-      `;
-
-      ayudaCoach.textContent =
-        "Puedes seleccionar cualquier coach activo. Se generará su autorización para el nuevo deporte al guardar.";
-    } else {
-      const deporteId = Number(selectorDeporte.value);
-
-      const autorizados = coaches.filter((c) =>
-        c.deportes.some((d) => d.id === deporteId)
-      );
-
-      selectorCoach.innerHTML = `
-        <option value="">Sin asignar</option>
-        ${autorizados.map((c) => `
-          <option value="${c.coachId}">
-            ${esc(c.coach)}
-          </option>
-        `).join("")}
-      `;
-
-      ayudaCoach.textContent =
-        "Para un deporte existente, solo podrás asignar coaches previamente autorizados.";
-    }
-
-    if (
-      [...selectorCoach.options].some(
-        (o) => o.value === coachAnterior
-      )
-    ) {
-      selectorCoach.value = coachAnterior;
-    }
-  }
 
   function actualizarModoDeporte() {
     const esNuevo = modoDeporte.value === "nuevo";
@@ -519,13 +696,9 @@ async function actividades() {
 
     inputDeporteNuevo.required = esNuevo;
     selectorDeporte.required = !esNuevo;
-
-    actualizarOpcionesCoach();
   }
 
   modoDeporte.addEventListener("change", actualizarModoDeporte);
-  selectorDeporte.addEventListener("change", actualizarOpcionesCoach);
-
   actualizarModoDeporte();
 
   formulario.addEventListener("submit", async (e) => {
@@ -535,6 +708,7 @@ async function actividades() {
 
     const nombre = f.nombre.value.trim();
     const horario = f.horario.value.trim();
+    const instructorNombre = f.instructorNombre.value.trim();
     const cupo = Number(f.cupoMaximo.value);
     const esNuevo = modoDeporte.value === "nuevo";
 
@@ -548,8 +722,27 @@ async function actividades() {
       return;
     }
 
+    if (instructorNombre.length > 120) {
+      aviso(
+        "El nombre del instructor no puede superar 120 caracteres.",
+        "error"
+      );
+      return;
+    }
+
     if (!Number.isInteger(cupo) || cupo < 1 || cupo > 500) {
       aviso("El cupo debe ser un número entero entre 1 y 500.", "error");
+      return;
+    }
+
+    let horarios;
+
+    try {
+      horarios = leerHorarios(
+        $(".horarios-editor", formulario)
+      );
+    } catch (error) {
+      aviso(error.message, "error");
       return;
     }
 
@@ -559,7 +752,9 @@ async function actividades() {
       horario,
       cupoMaximo: cupo,
       tiposDocumentoRequeridos: [],
-      coachId: f.coachId.value ? Number(f.coachId.value) : null
+      coachId: f.coachId.value ? Number(f.coachId.value) : null,
+      instructorNombre: instructorNombre || null,
+      horarios
     };
 
     if (esNuevo) {
@@ -593,7 +788,7 @@ async function actividades() {
   // EDICIÓN DE ACTIVIDADES EXISTENTES
   // ----------------------------------------------------------
 
-  $("#contenido tbody").addEventListener("click", async (e) => {
+  tabla.addEventListener("click", async (e) => {
     const boton = e.target.closest("button[data-guardar]");
     if (!boton) return;
 
@@ -607,9 +802,29 @@ async function actividades() {
 
     const coach = $(".coach", fila).value;
     const cupo = Number($(".cupo", fila).value);
+    const instructorNombre = $(".instructor", fila).value.trim();
 
     if (!Number.isInteger(cupo) || cupo < 1 || cupo > 500) {
       aviso("El cupo debe ser un número entero entre 1 y 500.", "error");
+      return;
+    }
+
+    if (instructorNombre.length > 120) {
+      aviso(
+        "El nombre del instructor no puede superar 120 caracteres.",
+        "error"
+      );
+      return;
+    }
+
+    let horarios;
+
+    try {
+      horarios = leerHorarios(
+        $(".horarios-editor", fila)
+      );
+    } catch (error) {
+      aviso(error.message, "error");
       return;
     }
 
@@ -622,8 +837,10 @@ async function actividades() {
         horario: actividad.horario,
         cupoMaximo: cupo,
         tiposDocumentoRequeridos:
-          actividad.tiposDocumentoRequeridos,
-        coachId: coach ? Number(coach) : null
+          actividad.tiposDocumentoRequeridos ?? [],
+        coachId: coach ? Number(coach) : null,
+        instructorNombre: instructorNombre || null,
+        horarios
       });
 
       listo = true;
@@ -638,188 +855,6 @@ async function actividades() {
 
 
 // ============================================================
-// DEPORTES AUTORIZADOS POR COACH
-// ============================================================
-
-async function deportesCoaches() {
-  const [deportes, coaches] = await Promise.all([
-    api.get("/api/deportes"),
-    api.get("/api/deportes/coaches")
-  ]);
-
-  let coachSeleccionadoId = coaches.length
-    ? String(coaches[0].coachId)
-    : "";
-
-  mostrar(`
-    <h2>Deportes por coach</h2>
-
-    <p class="vacio">
-      Selecciona un profesor para consultar y modificar los deportes
-      que está autorizado a impartir.
-      Puedes agregar o retirar varios deportes antes de guardar.
-    </p>
-
-    ${
-      coaches.length
-        ? `
-          <section class="tarjeta">
-            <label for="seleccionar-coach">
-              Seleccionar profesor
-            </label>
-
-            <select id="seleccionar-coach">
-              ${coaches.map((c) => `
-                <option value="${c.coachId}">
-                  ${esc(c.coach)}
-                </option>
-              `).join("")}
-            </select>
-
-            <div id="editor-deportes"></div>
-          </section>
-        `
-        : `
-          <p class="vacio">
-            No hay coaches activos registrados.
-            Primero registra un usuario con rol Coach en Usuarios y roles.
-          </p>
-        `
-    }
-  `);
-
-  if (!coaches.length) return;
-
-  const selector = $("#seleccionar-coach");
-  const editor = $("#editor-deportes");
-
-  function obtenerCoachSeleccionado() {
-    return coaches.find(
-      (c) => String(c.coachId) === coachSeleccionadoId
-    );
-  }
-
-  function dibujarEditor() {
-    const coach = obtenerCoachSeleccionado();
-
-    if (!coach) {
-      editor.innerHTML = '<p class="vacio">Selecciona un coach.</p>';
-      return;
-    }
-
-    const autorizados = new Set(
-      coach.deportes.map((d) => d.id)
-    );
-
-    editor.innerHTML = `
-      <h3>Deportes de ${esc(coach.coach)}</h3>
-
-      <p class="vacio">
-        Marca los deportes que este profesor puede impartir.
-        Los cambios se aplicarán al presionar Guardar cambios.
-      </p>
-
-      <form id="form-autorizaciones">
-        <div class="fila-formulario">
-          ${deportes.map((deporte) => `
-            <label class="opcion">
-              <input
-                type="checkbox"
-                name="deportes"
-                value="${deporte.id}"
-                ${autorizados.has(deporte.id) ? "checked" : ""}
-              >
-              ${esc(deporte.nombre)}
-            </label>
-          `).join("")}
-        </div>
-
-        <p id="contador-deportes" class="vacio">
-          ${autorizados.size} deportes autorizados actualmente.
-        </p>
-
-        <button type="submit">
-          Guardar cambios
-        </button>
-      </form>
-    `;
-
-    const formulario = $("#form-autorizaciones");
-
-    formulario.addEventListener("change", (e) => {
-      if (e.target.name !== "deportes") return;
-
-      const seleccionados = $$(
-        'input[name="deportes"]:checked',
-        formulario
-      );
-
-      $("#contador-deportes").textContent =
-        `${seleccionados.length} deportes seleccionados.`;
-    });
-
-    formulario.addEventListener("submit", async (e) => {
-      e.preventDefault();
-
-      const seleccionados = new Set(
-        $$('input[name="deportes"]:checked', formulario)
-          .map((control) => Number(control.value))
-      );
-
-      const actuales = new Set(
-        coach.deportes.map((d) => d.id)
-      );
-
-      const agregar = [...seleccionados].filter(
-        (id) => !actuales.has(id)
-      );
-
-      const retirar = [...actuales].filter(
-        (id) => !seleccionados.has(id)
-      );
-
-      if (!agregar.length && !retirar.length) {
-        aviso("No hay cambios pendientes.");
-        return;
-      }
-
-      let listo = false;
-
-      await intentar(async () => {
-        for (const deporteId of agregar) {
-          await api.post(
-            `/api/deportes/coaches/${coach.coachId}/autorizaciones`,
-            { deporteId }
-          );
-        }
-
-        for (const deporteId of retirar) {
-          await api.borrar(
-            `/api/deportes/coaches/${coach.coachId}/autorizaciones/${deporteId}`
-          );
-        }
-
-        listo = true;
-      });
-
-      if (listo) {
-        aviso("Autorizaciones actualizadas correctamente.");
-      }
-
-      await deportesCoaches();
-    });
-  }
-
-  selector.addEventListener("change", () => {
-    coachSeleccionadoId = selector.value;
-    dibujarEditor();
-  });
-
-  dibujarEditor();
-}
-
-
-// ============================================================
 // SECCIONES DEL ADMINISTRADOR
 // ============================================================
 
@@ -830,23 +865,13 @@ export const secciones = [
     mostrar: usuarios
   },
   {
-    id: "bitacora",
-    titulo: "Bitácora de accesos",
-    mostrar: bitacora
-  }
-];
-
-secciones.splice(
-  1,
-  0,
-  {
     id: "actividades",
     titulo: "Actividades",
     mostrar: actividades
   },
   {
-    id: "deportes-coaches",
-    titulo: "Deportes por coach",
-    mostrar: deportesCoaches
+    id: "bitacora",
+    titulo: "Bitácora de accesos",
+    mostrar: bitacora
   }
-);
+];

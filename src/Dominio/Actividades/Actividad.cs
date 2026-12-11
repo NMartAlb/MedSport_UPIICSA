@@ -24,4 +24,6 @@ public class Actividad : Entidad
 
     /// <summary>Tipos de documento que el alumno debe entregar.</summary>
     public List<int> TiposDocumentoRequeridos { get; set; } = new();
+    public List<ActividadHorario> Horarios { get; set; } = new();
 }
+

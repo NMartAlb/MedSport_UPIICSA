@@ -1,4 +1,3 @@
-
 using ServiciosEstudiantiles.Aplicacion.Auth;
 using ServiciosEstudiantiles.Aplicacion.Comun;
 using ServiciosEstudiantiles.Aplicacion.Deportes;
@@ -18,8 +17,18 @@ public class ActividadServicio
     private readonly IUsuarioRepositorio _usuarios;
     private readonly ITipoDocumentoRepositorio _tipos;
     private readonly IDeporteRepositorio _deportes;
-    private readonly ICoachDeporteRepositorio _coachDeportes;
     private readonly ITransaccionAplicacion _transaccion;
+
+    private static readonly string[] DiasValidos =
+    {
+        "Lunes",
+        "Martes",
+        "Miércoles",
+        "Jueves",
+        "Viernes",
+        "Sábado",
+        "Domingo"
+    };
 
     public ActividadServicio(
         IActividadRepositorio actividades,
@@ -27,7 +36,6 @@ public class ActividadServicio
         IUsuarioRepositorio usuarios,
         ITipoDocumentoRepositorio tipos,
         IDeporteRepositorio deportes,
-        ICoachDeporteRepositorio coachDeportes,
         ITransaccionAplicacion transaccion)
     {
         _actividades = actividades;
@@ -35,7 +43,6 @@ public class ActividadServicio
         _usuarios = usuarios;
         _tipos = tipos;
         _deportes = deportes;
-        _coachDeportes = coachDeportes;
         _transaccion = transaccion;
     }
 
@@ -68,12 +75,13 @@ public class ActividadServicio
     {
         ValidarRolAdministrador(quien);
 
-        await ValidarSolicitudAsync(solicitud, permitirDeporteNuevo: true);
+        await ValidarSolicitudAsync(
+            solicitud,
+            permitirDeporteNuevo: true);
 
         return await _transaccion.EjecutarAsync(async () =>
         {
             int deporteId;
-            int? coachId;
 
             if (!string.IsNullOrWhiteSpace(solicitud.DeporteNuevo))
             {
@@ -88,19 +96,19 @@ public class ActividadServicio
                 });
 
                 deporteId = deporte.Id;
-
-                coachId = await ResolverCoachParaDeporteNuevoAsync(
-                    solicitud.CoachId,
-                    deporteId);
             }
             else
             {
                 deporteId = solicitud.DeporteId;
-
-                coachId = await ResolverCoachAsync(
-                    solicitud.CoachId,
-                    deporteId);
             }
+
+            var coachId = await ResolverCoachAsync(solicitud.CoachId);
+
+            var horarios = NormalizarHorarios(solicitud.Horarios);
+
+            await ValidarDisponibilidadCoachAsync(
+                coachId,
+                horarios);
 
             var nueva = await _actividades.AgregarAsync(new Actividad
             {
@@ -109,10 +117,13 @@ public class ActividadServicio
                 Horario = solicitud.Horario.Trim(),
                 CupoMaximo = solicitud.CupoMaximo,
                 CoachId = coachId,
+                InstructorNombre = NormalizarInstructor(
+                    solicitud.InstructorNombre),
                 TiposDocumentoRequeridos =
                     (solicitud.TiposDocumentoRequeridos ?? new List<int>())
                     .Distinct()
-                    .ToList()
+                    .ToList(),
+                Horarios = horarios
             });
 
             return await MapearAsync(nueva);
@@ -146,20 +157,35 @@ public class ActividadServicio
                 $"El cupo no puede ser menor a los {inscritos} alumnos ya inscritos.");
         }
 
-        var coachId = await ResolverCoachAsync(
-            solicitud.CoachId,
-            solicitud.DeporteId);
+        var coachId = await ResolverCoachAsync(solicitud.CoachId);
+
+        var horarios = NormalizarHorarios(solicitud.Horarios);
+
+        await ValidarDisponibilidadCoachAsync(
+            coachId,
+            horarios,
+            actividad.Id);
 
         actividad.Nombre = solicitud.Nombre.Trim();
         actividad.DeporteId = solicitud.DeporteId;
         actividad.Horario = solicitud.Horario.Trim();
         actividad.CupoMaximo = solicitud.CupoMaximo;
         actividad.CoachId = coachId;
+        actividad.InstructorNombre = NormalizarInstructor(
+            solicitud.InstructorNombre);
 
         actividad.TiposDocumentoRequeridos =
             (solicitud.TiposDocumentoRequeridos ?? new List<int>())
             .Distinct()
             .ToList();
+
+        // Sustituye los bloques anteriores por los recibidos.
+        actividad.Horarios.Clear();
+
+        foreach (var horario in horarios)
+        {
+            actividad.Horarios.Add(horario);
+        }
 
         await _actividades.ActualizarAsync(actividad);
 
@@ -203,12 +229,10 @@ public class ActividadServicio
     }
 
     /// <summary>
-    /// Comprueba que el coach exista, esté activo y tenga autorización
-    /// para impartir un deporte existente.
+    /// Valida que la cuenta asignada exista, esté activa
+    /// y tenga el rol de coach.
     /// </summary>
-    private async Task<int?> ResolverCoachAsync(
-        int? coachId,
-        int deporteId)
+    private async Task<int?> ResolverCoachAsync(int? coachId)
     {
         if (coachId is null)
             return null;
@@ -222,54 +246,15 @@ public class ActividadServicio
             throw new ReglaNegocioException(
                 "El coach indicado no existe o está inactivo.");
         }
-
-        await ValidarAutorizacionAsync(coach.Id, deporteId);
 
         return coach.Id;
     }
 
-    /// <summary>
-    /// Para un deporte recién creado, valida al coach y genera
-    /// su autorización antes de asignarlo a la actividad.
-    /// </summary>
-    private async Task<int?> ResolverCoachParaDeporteNuevoAsync(
-        int? coachId,
-        int deporteId)
+    private static string? NormalizarInstructor(string? instructor)
     {
-        if (coachId is null)
-            return null;
-
-        var coach = await _usuarios.ObtenerAsync(coachId.Value);
-
-        if (coach is null ||
-            coach.Rol != Rol.Coach ||
-            !coach.Activo)
-        {
-            throw new ReglaNegocioException(
-                "El coach indicado no existe o está inactivo.");
-        }
-
-        var autorizacion = (await _coachDeportes.BuscarAsync(cd =>
-            cd.CoachId == coach.Id &&
-            cd.DeporteId == deporteId))
-            .FirstOrDefault();
-
-        if (autorizacion is null)
-        {
-            await _coachDeportes.AgregarAsync(new CoachDeporte
-            {
-                CoachId = coach.Id,
-                DeporteId = deporteId,
-                Activa = true
-            });
-        }
-        else if (!autorizacion.Activa)
-        {
-            autorizacion.Activa = true;
-            await _coachDeportes.ActualizarAsync(autorizacion);
-        }
-
-        return coach.Id;
+        return string.IsNullOrWhiteSpace(instructor)
+            ? null
+            : instructor.Trim();
     }
 
     private async Task ValidarDeporteAsync(int deporteId)
@@ -314,23 +299,6 @@ public class ActividadServicio
         }
     }
 
-    private async Task ValidarAutorizacionAsync(
-        int coachId,
-        int deporteId)
-    {
-        var autorizaciones = await _coachDeportes.BuscarAsync(cd =>
-            cd.CoachId == coachId &&
-            cd.DeporteId == deporteId &&
-            cd.Activa);
-
-        if (autorizaciones.Count == 0)
-        {
-            throw new AccesoDenegadoException(
-                "El coach no tiene autorización para impartir este deporte. " +
-                "Solicita al administrador que lo autorice.");
-        }
-    }
-
     private async Task ValidarSolicitudAsync(
         GuardarActividadSolicitud s,
         bool permitirDeporteNuevo = false)
@@ -347,6 +315,12 @@ public class ActividadServicio
         {
             throw new ReglaNegocioException(
                 "El horario es obligatorio (máximo 300 caracteres).");
+        }
+
+        if (s.InstructorNombre?.Trim().Length > 120)
+        {
+            throw new ReglaNegocioException(
+                "El nombre del instructor no puede superar 120 caracteres.");
         }
 
         if (s.CupoMaximo is < 1 or > 500)
@@ -385,6 +359,8 @@ public class ActividadServicio
             await ValidarDeporteAsync(s.DeporteId);
         }
 
+        ValidarHorarios(s.Horarios);
+
         var ids = (s.TiposDocumentoRequeridos ?? new List<int>())
             .Distinct()
             .ToList();
@@ -399,6 +375,140 @@ public class ActividadServicio
             {
                 throw new ReglaNegocioException(
                     "Alguno de los documentos requeridos no existe.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Valida la estructura de los horarios recibidos.
+    /// No exige horarios cuando la actividad todavía no tiene coach.
+    /// </summary>
+    private static void ValidarHorarios(
+        List<GuardarActividadHorarioSolicitud>? horarios)
+    {
+        if (horarios is null)
+            return;
+
+        foreach (var horario in horarios)
+        {
+            if (horario is null)
+            {
+                throw new ReglaNegocioException(
+                    "Se recibió un bloque de horario inválido.");
+            }
+
+            if (string.IsNullOrWhiteSpace(horario.Dia) ||
+                !DiasValidos.Contains(
+                    horario.Dia.Trim(),
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                throw new ReglaNegocioException(
+                    "Cada horario debe tener un día válido de la semana.");
+            }
+
+            if (horario.HoraInicio >= horario.HoraFin)
+            {
+                throw new ReglaNegocioException(
+                    $"La hora de inicio debe ser anterior a la hora de fin ({horario.Dia}).");
+            }
+
+            if (horario.Grupo?.Trim().Length > 80)
+            {
+                throw new ReglaNegocioException(
+                    "El nombre del grupo no puede superar 80 caracteres.");
+            }
+        }
+    }
+
+    private static List<ActividadHorario> NormalizarHorarios(
+        List<GuardarActividadHorarioSolicitud>? horarios)
+    {
+        if (horarios is null)
+            return new List<ActividadHorario>();
+
+        return horarios.Select(h => new ActividadHorario
+        {
+            Dia = DiasValidos.First(d =>
+                string.Equals(
+                    d,
+                    h.Dia.Trim(),
+                    StringComparison.OrdinalIgnoreCase)),
+            Grupo = NormalizarGrupo(h.Grupo),
+            HoraInicio = h.HoraInicio,
+            HoraFin = h.HoraFin
+        }).ToList();
+    }
+
+    private static string? NormalizarGrupo(string? grupo)
+    {
+        return string.IsNullOrWhiteSpace(grupo)
+            ? null
+            : grupo.Trim();
+    }
+
+    /// <summary>
+    /// Comprueba que el coach tenga horarios estructurados y que
+    /// no existan cruces con sus otras actividades activas.
+    /// </summary>
+    private async Task ValidarDisponibilidadCoachAsync(
+        int? coachId,
+        List<ActividadHorario> horarios,
+        int? actividadIdActual = null)
+    {
+        if (coachId is null)
+            return;
+
+        if (horarios.Count == 0)
+        {
+            throw new ReglaNegocioException(
+                "No se puede asignar un coach sin registrar primero " +
+                "al menos un horario estructurado.");
+        }
+
+        var actividadesDelCoach = await _actividades.BuscarAsync(a =>
+            a.Activa &&
+            a.CoachId == coachId.Value &&
+            (!actividadIdActual.HasValue ||
+             a.Id != actividadIdActual.Value));
+
+        foreach (var actividadExistente in actividadesDelCoach)
+        {
+            if (actividadExistente.Horarios is null ||
+                actividadExistente.Horarios.Count == 0)
+            {
+                throw new ReglaNegocioException(
+                    $"No se puede validar la disponibilidad del coach porque " +
+                    $"la actividad '{actividadExistente.Nombre}' todavía no tiene " +
+                    "horarios estructurados. Registra sus horarios antes de " +
+                    "asignar nuevas actividades a este coach.");
+            }
+
+            foreach (var nuevo in horarios)
+            {
+                foreach (var existente in actividadExistente.Horarios)
+                {
+                    var mismoDia = string.Equals(
+                        nuevo.Dia,
+                        existente.Dia,
+                        StringComparison.OrdinalIgnoreCase);
+
+                    if (!mismoDia)
+                        continue;
+
+                    var seCruzan =
+                        nuevo.HoraInicio < existente.HoraFin &&
+                        existente.HoraInicio < nuevo.HoraFin;
+
+                    if (seCruzan)
+                    {
+                        throw new ReglaNegocioException(
+                            $"El coach ya tiene un horario ocupado en la actividad " +
+                            $"'{actividadExistente.Nombre}': {existente.Dia} " +
+                            $"{existente.HoraInicio:HH\\:mm}-{existente.HoraFin:HH\\:mm}. " +
+                            $"El nuevo horario {nuevo.HoraInicio:HH\\:mm}-" +
+                            $"{nuevo.HoraFin:HH\\:mm} se cruza con ese bloque.");
+                    }
+                }
             }
         }
     }
@@ -422,7 +532,7 @@ public class ActividadServicio
     private async Task<Dictionary<int, string>> NombresDeCoachesAsync()
     {
         var coaches = await _usuarios.BuscarAsync(
-            u => u.Rol == Rol.Coach);
+            u => u.Rol == Rol.Coach && u.Activo);
 
         return coaches.ToDictionary(
             c => c.Id,
@@ -451,6 +561,16 @@ public class ActividadServicio
                 ? deporte
                 : "Deporte no disponible";
 
+        var horarios = (actividad.Horarios ??
+            new List<ActividadHorario>())
+            .Select(h => new ActividadHorarioDto(
+                h.Id,
+                h.Dia,
+                h.Grupo,
+                h.HoraInicio,
+                h.HoraFin))
+            .ToList();
+
         return new ActividadDto(
             actividad.Id,
             actividad.Nombre,
@@ -462,7 +582,8 @@ public class ActividadServicio
             actividad.InstructorNombre,
             actividad.CupoMaximo,
             Math.Max(0, actividad.CupoMaximo - inscritos),
-            actividad.TiposDocumentoRequeridos);
+            actividad.TiposDocumentoRequeridos,
+            horarios);
     }
 
     private static string NombreParaMostrar(
@@ -477,8 +598,7 @@ public class ActividadServicio
             return nombre;
         }
 
-        return string.IsNullOrWhiteSpace(actividad.InstructorNombre)
-            ? "Sin asignar"
-            : actividad.InstructorNombre;
+        return "Sin asignar";
     }
 }
+
