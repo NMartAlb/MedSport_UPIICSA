@@ -17,6 +17,7 @@ using ServiciosEstudiantiles.Dominio.Inscripciones;
 using ServiciosEstudiantiles.Dominio.Notificaciones;
 using ServiciosEstudiantiles.Dominio.ServicioMedico;
 using ServiciosEstudiantiles.Dominio.Usuarios;
+using Microsoft.EntityFrameworkCore;
 
 namespace ServiciosEstudiantiles.Infraestructura.Persistencia;
 
@@ -35,8 +36,13 @@ public class CodigoVerificacionRepositorioPg : RepositorioEf<CodigoVerificacion>
 public class ActividadRepositorioPg : RepositorioEf<Actividad>, IActividadRepositorio
 {
     public ActividadRepositorioPg(AppDbContext contexto) : base(contexto) { }
-}
 
+    protected override IQueryable<Actividad> ConsultaBase()
+    {
+        return Contexto.Set<Actividad>()
+            .Include(a => a.Horarios);
+    }
+}
 public class InscripcionRepositorioPg : RepositorioEf<Inscripcion>, IInscripcionRepositorio
 {
     public InscripcionRepositorioPg(AppDbContext contexto) : base(contexto) { }

@@ -11,10 +11,16 @@ public class NuevoIngresoController : ApiControladorBase
 {
     private readonly NuevoIngresoServicio _servicio;
 
-    public NuevoIngresoController(NuevoIngresoServicio servicio) => _servicio = servicio;
+    public NuevoIngresoController(NuevoIngresoServicio servicio)
+    {
+        _servicio = servicio;
+    }
 
     [HttpPost]
-    public async Task<ActionResult<TramiteNuevoIngresoDto>> Iniciar() => Ok(await _servicio.IniciarAsync(Actual));
+    public async Task<ActionResult<TramiteNuevoIngresoDto>> Iniciar()
+    {
+        return Ok(await _servicio.IniciarAsync(Actual));
+    }
 
     [HttpGet]
     public async Task<IActionResult> MiTramite()
@@ -24,93 +30,181 @@ public class NuevoIngresoController : ApiControladorBase
     }
 }
 
-/// Valoración médica: la carga el personal médico y la consulta el alumno.
 [Route("api/servicio-medico/valoraciones")]
 [Authorize]
 public class ValoracionesController : ApiControladorBase
 {
     private readonly ValoracionServicio _servicio;
 
-    public ValoracionesController(ValoracionServicio servicio) => _servicio = servicio;
+    public ValoracionesController(ValoracionServicio servicio)
+    {
+        _servicio = servicio;
+    }
 
     [HttpGet("mias")]
     [Authorize(Roles = "Alumno")]
-    public async Task<ActionResult<IReadOnlyList<ValoracionDto>>> Mias() =>
-        Ok(await _servicio.MisValoracionesAsync(Actual));
+    public async Task<ActionResult<IReadOnlyList<ValoracionDto>>> Mias()
+    {
+        return Ok(await _servicio.MisValoracionesAsync(Actual));
+    }
 
     [HttpPost]
     [Authorize(Roles = "PersonalMedico")]
-    public async Task<ActionResult<ValoracionDto>> Cargar(CargarValoracionSolicitud solicitud) =>
-        Ok(await _servicio.CargarAsync(Actual, solicitud));
+    public async Task<ActionResult<ValoracionDto>> Cargar(
+        CargarValoracionSolicitud solicitud)
+    {
+        return Ok(await _servicio.CargarAsync(Actual, solicitud));
+    }
+
+    [HttpPut("{valoracionId:int}")]
+    [Authorize(Roles = "PersonalMedico")]
+    public async Task<ActionResult<ValoracionDto>> Editar(
+        int valoracionId,
+        EditarValoracionSolicitud solicitud)
+    {
+        return Ok(await _servicio.EditarAsync(
+            Actual,
+            valoracionId,
+            solicitud
+        ));
+    }
 
     [HttpGet("alumno/{alumnoId:int}")]
     [Authorize(Roles = "PersonalMedico")]
-    public async Task<ActionResult<IReadOnlyList<ValoracionDto>>> PorAlumno(int alumnoId) =>
-        Ok(await _servicio.PorAlumnoAsync(Actual, alumnoId));
+    public async Task<ActionResult<IReadOnlyList<ValoracionDto>>> PorAlumno(
+        int alumnoId)
+    {
+        return Ok(await _servicio.PorAlumnoAsync(Actual, alumnoId));
+    }
 }
 
-/// Expediente clínico electrónico (solo personal médico).
 [Route("api/servicio-medico/expedientes")]
 [Authorize(Roles = "PersonalMedico")]
 public class ExpedientesController : ApiControladorBase
 {
     private readonly ExpedienteServicio _servicio;
 
-    public ExpedientesController(ExpedienteServicio servicio) => _servicio = servicio;
+    public ExpedientesController(ExpedienteServicio servicio)
+    {
+        _servicio = servicio;
+    }
 
     [HttpGet("{alumnoId:int}")]
-    public async Task<ActionResult<ExpedienteDto>> Obtener(int alumnoId) =>
-        Ok(await _servicio.ObtenerAsync(Actual, alumnoId));
+    public async Task<ActionResult<ExpedienteDto>> Obtener(int alumnoId)
+    {
+        return Ok(await _servicio.ObtenerAsync(Actual, alumnoId));
+    }
 
     [HttpPut("{alumnoId:int}")]
-    public async Task<ActionResult<ExpedienteDto>> Guardar(int alumnoId, GuardarExpedienteSolicitud solicitud) =>
-        Ok(await _servicio.GuardarAsync(Actual, alumnoId, solicitud));
+    public async Task<ActionResult<ExpedienteDto>> Guardar(
+        int alumnoId,
+        GuardarExpedienteSolicitud solicitud)
+    {
+        return Ok(await _servicio.GuardarAsync(
+            Actual,
+            alumnoId,
+            solicitud
+        ));
+    }
 
     [HttpPost("{alumnoId:int}/consultas")]
-    public async Task<ActionResult<ConsultaDto>> RegistrarConsulta(int alumnoId, RegistrarConsultaSolicitud solicitud) =>
-        Ok(await _servicio.RegistrarConsultaAsync(Actual, alumnoId, solicitud));
+    public async Task<ActionResult<ConsultaDto>> RegistrarConsulta(
+        int alumnoId,
+        RegistrarConsultaSolicitud solicitud)
+    {
+        return Ok(await _servicio.RegistrarConsultaAsync(
+            Actual,
+            alumnoId,
+            solicitud
+        ));
+    }
 }
 
-/// Primeros auxilios y urgencias.
 [Route("api/servicio-medico")]
 [Authorize(Roles = "PersonalMedico")]
 public class AtencionesController : ApiControladorBase
 {
     private readonly AtencionesServicio _servicio;
 
-    public AtencionesController(AtencionesServicio servicio) => _servicio = servicio;
+    public AtencionesController(AtencionesServicio servicio)
+    {
+        _servicio = servicio;
+    }
 
     [HttpGet("primeros-auxilios")]
-    public async Task<ActionResult<IReadOnlyList<PrimerosAuxiliosDto>>> ListarPrimerosAuxilios() =>
-        Ok(await _servicio.ListarPrimerosAuxiliosAsync());
+    public async Task<ActionResult<IReadOnlyList<PrimerosAuxiliosDto>>> ListarPrimerosAuxilios()
+    {
+        return Ok(await _servicio.ListarPrimerosAuxiliosAsync());
+    }
 
     [HttpPost("primeros-auxilios")]
-    public async Task<ActionResult<PrimerosAuxiliosDto>> RegistrarPrimerosAuxilios(RegistrarPrimerosAuxiliosSolicitud solicitud) =>
-        Ok(await _servicio.RegistrarPrimerosAuxiliosAsync(Actual, solicitud));
+    public async Task<ActionResult<PrimerosAuxiliosDto>> RegistrarPrimerosAuxilios(
+        RegistrarPrimerosAuxiliosSolicitud solicitud)
+    {
+        return Ok(await _servicio.RegistrarPrimerosAuxiliosAsync(
+            Actual,
+            solicitud
+        ));
+    }
 
     [HttpGet("urgencias")]
-    public async Task<ActionResult<IReadOnlyList<UrgenciaDto>>> ListarUrgencias() =>
-        Ok(await _servicio.ListarUrgenciasAsync());
+    public async Task<ActionResult<IReadOnlyList<UrgenciaDto>>> ListarUrgencias()
+    {
+        return Ok(await _servicio.ListarUrgenciasAsync());
+    }
 
     [HttpPost("urgencias")]
-    public async Task<ActionResult<UrgenciaDto>> RegistrarUrgencia(RegistrarUrgenciaSolicitud solicitud) =>
-        Ok(await _servicio.RegistrarUrgenciaAsync(Actual, solicitud));
+    public async Task<ActionResult<UrgenciaDto>> RegistrarUrgencia(
+        RegistrarUrgenciaSolicitud solicitud)
+    {
+        return Ok(await _servicio.RegistrarUrgenciaAsync(
+            Actual,
+            solicitud
+        ));
+    }
 }
 
-/// Campañas de salud: las publica el personal médico y las ve cualquier usuario con sesión.
+/// Consulta de urgencias del alumno autenticado.
+[Route("api/servicio-medico/urgencias")]
+[Authorize(Roles = "Alumno")]
+public class UrgenciasAlumnoController : ApiControladorBase
+{
+    private readonly AtencionesServicio _servicio;
+
+    public UrgenciasAlumnoController(AtencionesServicio servicio)
+    {
+        _servicio = servicio;
+    }
+
+    [HttpGet("mias")]
+    public async Task<ActionResult<IReadOnlyList<UrgenciaDto>>> Mias()
+    {
+        return Ok(await _servicio.MisUrgenciasAsync(Actual));
+    }
+}
+
 [Route("api/campanas")]
 [Authorize]
 public class CampanasController : ApiControladorBase
 {
     private readonly CampanaServicio _servicio;
 
-    public CampanasController(CampanaServicio servicio) => _servicio = servicio;
+    public CampanasController(CampanaServicio servicio)
+    {
+        _servicio = servicio;
+    }
 
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<CampanaDto>>> Vigentes() => Ok(await _servicio.ListarVigentesAsync());
+    public async Task<ActionResult<IReadOnlyList<CampanaDto>>> Vigentes()
+    {
+        return Ok(await _servicio.ListarVigentesAsync());
+    }
 
     [HttpPost]
     [Authorize(Roles = "PersonalMedico")]
-    public async Task<ActionResult<CampanaDto>> Crear(CrearCampanaSolicitud solicitud) =>
-        Ok(await _servicio.CrearAsync(Actual, solicitud));
+    public async Task<ActionResult<CampanaDto>> Crear(
+        CrearCampanaSolicitud solicitud)
+    {
+        return Ok(await _servicio.CrearAsync(Actual, solicitud));
+    }
 }

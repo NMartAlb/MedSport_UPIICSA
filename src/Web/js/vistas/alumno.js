@@ -3,6 +3,108 @@ import { api } from "../api.js";
 import { $, $$, esc, mostrar, aviso, fecha, intentar, insignia } from "../ui.js";
 import { requisitosHtml, enlazarCargas, vistaCampanas, vistaNotificaciones } from "./comun.js";
 
+// ---------- Horarios estructurados: solo lectura ----------
+
+const diasSemana = [
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+  "Domingo",
+];
+
+function horaCorta(valor) {
+  const texto = String(valor ?? "");
+  return /^\d{2}:\d{2}/.test(texto)
+    ? texto.slice(0, 5)
+    : texto;
+}
+
+function horariosHtml(actividad) {
+  const horarios = Array.isArray(actividad.horarios)
+    ? actividad.horarios
+    : [];
+
+  if (!horarios.length) {
+    return `<span class="vacio">${esc(
+      actividad.horario || "Horario por confirmar"
+    )}</span>`;
+  }
+
+  // Agrupar los días que comparten horario y grupo.
+  const grupos = new Map();
+
+  horarios.forEach((h) => {
+    const clave = `${h.grupo ?? ""}|${h.horaInicio}|${h.horaFin}`;
+
+    if (!grupos.has(clave)) {
+      grupos.set(clave, {
+        grupo: h.grupo,
+        horaInicio: h.horaInicio,
+        horaFin: h.horaFin,
+        dias: [],
+      });
+    }
+
+    const grupo = grupos.get(clave);
+
+    if (!grupo.dias.includes(h.dia)) {
+      grupo.dias.push(h.dia);
+    }
+  });
+
+  // Ordenar los días y unir los consecutivos.
+  function diasAgrupados(dias) {
+    const ordenados = [...new Set(dias)]
+      .sort((a, b) => diasSemana.indexOf(a) - diasSemana.indexOf(b));
+
+    const rangos = [];
+    let inicio = 0;
+
+    for (let i = 1; i <= ordenados.length; i++) {
+      const anterior = diasSemana.indexOf(ordenados[i - 1]);
+      const actual = diasSemana.indexOf(ordenados[i]);
+
+      if (i === ordenados.length || actual !== anterior + 1) {
+        const tramo = ordenados.slice(inicio, i);
+
+        rangos.push(
+          tramo.length > 1
+            ? `${tramo[0]} a ${tramo[tramo.length - 1]}`
+            : tramo[0]
+        );
+
+        inicio = i;
+      }
+    }
+
+    return rangos.join(", ");
+  }
+
+  return `
+    <div class="horarios-lectura">
+      ${[...grupos.values()].map((h) => `
+        <div class="horario-bloque">
+          <strong>${esc(diasAgrupados(h.dias))}</strong>
+          ${h.grupo
+            ? `<span> · ${esc(h.grupo)}</span>`
+            : ""
+          }
+          <div>
+            ${esc(horaCorta(h.horaInicio))}
+            -
+            ${esc(horaCorta(h.horaFin))}
+          </div>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+// ---------- Actividades deportivas ----------
+
 async function actividades() {
   const [lista, mias] = await Promise.all([
     api.get("/api/actividades"),
@@ -18,7 +120,7 @@ async function actividades() {
     if (inscritas.has(a.id)) {
       boton = insignia("Completado").replace("Completado", "Inscrito");
     } else if (yaTieneActividad) {
-    boton = '<span class="vacio">Limite de actividades alcanzado</span>';
+      boton = '<span class="vacio">Limite de actividades alcanzado</span>';
     } else if (a.cupoDisponible === 0) {
       boton = '<span class="vacio">Sin cupo</span>';
     } else {
@@ -28,7 +130,7 @@ async function actividades() {
     return `<tr>
       <td>${esc(a.nombre)}</td>
       <td>${esc(a.deporte)}</td>
-      <td>${esc(a.horario)}</td>
+      <td>${horariosHtml(a)}</td>
       <td>${esc(a.coach)}</td>
       <td>${a.cupoDisponible} de ${a.cupoMaximo}</td>
       <td>${boton}</td>
@@ -79,6 +181,8 @@ async function actividades() {
   });
 }
 
+// ---------- Mis trámites ----------
+
 async function misTramites() {
   const inscripciones = await api.get("/api/inscripciones/mias");
 
@@ -126,10 +230,82 @@ async function misTramites() {
   });
 }
 
+// ---------- Servicio médico ----------
+
+function mostrarDato(valor, unidad = "") {
+  if (valor === null || valor === undefined || valor === "") {
+    return "Sin registro";
+  }
+
+  return `${esc(String(valor))}${unidad ? ` ${esc(unidad)}` : ""}`;
+}
+
+function etiquetaTriage(valor) {
+  const niveles = {
+    1: "Verde",
+    2: "Amarillo",
+    3: "Rojo",
+    Verde: "Verde",
+    Amarillo: "Amarillo",
+    Rojo: "Rojo",
+  };
+
+  return niveles[valor] ?? String(valor ?? "Sin especificar");
+}
+
+function tarjetaValoracion(v) {
+  return `
+    <article class="tarjeta">
+      <h3>Valoración del ${fecha(v.fecha)}</h3>
+
+      <div class="fila-formulario">
+        <p><strong>Peso:</strong> ${mostrarDato(v.pesoKg, "kg")}</p>
+        <p><strong>Estatura:</strong> ${mostrarDato(v.estaturaCm, "cm")}</p>
+        <p><strong>Presión arterial:</strong> ${mostrarDato(v.presionArterial, "mmHg")}</p>
+        <p><strong>Frecuencia cardiaca:</strong> ${mostrarDato(v.frecuenciaCardiaca, "lpm")}</p>
+        <p><strong>Temperatura:</strong> ${mostrarDato(v.temperaturaC, "°C")}</p>
+        <p><strong>IMC:</strong> ${mostrarDato(v.imc, "kg/m²")}</p>
+      </div>
+
+      <div>
+        <p><strong>Resultado:</strong></p>
+        <p>${esc(v.resultado)}</p>
+      </div>
+
+      ${v.observaciones
+        ? `<div>
+            <p><strong>Observaciones:</strong></p>
+            <p>${esc(v.observaciones)}</p>
+          </div>`
+        : ""
+      }
+
+      <small>Registrada por ${esc(v.medico || "Personal médico")}</small>
+    </article>
+  `;
+}
+
+function tarjetaUrgencia(u) {
+  return `
+    <article class="tarjeta">
+      <h3>Atención de urgencia del ${fecha(u.fecha)}</h3>
+      <p><strong>Nivel de triage:</strong> ${esc(etiquetaTriage(u.triage))}</p>
+      <p><strong>Diagnóstico preliminar:</strong>
+        ${esc(u.diagnosticoPreliminar || "Sin registro")}
+      </p>
+      ${u.derivacion
+        ? `<p><strong>Derivación:</strong> ${esc(u.derivacion)}</p>`
+        : ""
+      }
+    </article>
+  `;
+}
+
 async function servicioMedico() {
-  const [tramite, valoraciones] = await Promise.all([
+  const [tramite, valoraciones, urgencias] = await Promise.all([
     api.get("/api/servicio-medico/nuevo-ingreso"),
     api.get("/api/servicio-medico/valoraciones/mias"),
+    api.get("/api/servicio-medico/urgencias/mias"),
   ]);
 
   const bloqueTramite = tramite
@@ -145,21 +321,27 @@ async function servicioMedico() {
        </article>`;
 
   const bloqueValoraciones = valoraciones.length
-    ? valoraciones.map((v) => `<article class="tarjeta">
-        <h3>Valoración del ${fecha(v.fecha)}</h3>
-        <p><strong>Resultado:</strong> ${esc(v.resultado)}</p>
-        ${v.observaciones
-          ? `<p><strong>Observaciones:</strong> ${esc(v.observaciones)}</p>`
-          : ""
-        }
-        <small>Registrada por ${esc(v.medico)}</small>
-      </article>`).join("")
+    ? valoraciones.map(tarjetaValoracion).join("")
     : '<p class="vacio">Aún no tienes una valoración médica registrada.</p>';
+
+  const bloqueUrgencias = urgencias.length
+    ? urgencias.map(tarjetaUrgencia).join("")
+    : '<p class="vacio">No tienes atenciones de urgencia registradas.</p>';
 
   mostrar(`<h2>Servicio médico</h2>
     ${bloqueTramite}
+
     <h2>Mi valoración médica</h2>
-    ${bloqueValoraciones}`);
+    <p class="vacio">
+      Aquí puedes consultar los reportes registrados por el personal médico.
+    </p>
+    ${bloqueValoraciones}
+
+    <h2>Mi historial de urgencias</h2>
+    <p class="vacio">
+      Aquí aparecen las atenciones de urgencia asociadas a tu expediente.
+    </p>
+    ${bloqueUrgencias}`);
 
   $("#iniciar-tramite")?.addEventListener("click", async () => {
     let listo = false;
@@ -191,3 +373,5 @@ export const secciones = [
   { id: "campanas", titulo: "Campañas", mostrar: vistaCampanas },
   { id: "notificaciones", titulo: "Notificaciones", mostrar: vistaNotificaciones },
 ];
+
+

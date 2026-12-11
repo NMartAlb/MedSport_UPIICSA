@@ -1,5 +1,3 @@
-
-
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using ServiciosEstudiantiles.Dominio.Actividades;
@@ -14,19 +12,21 @@ using ServiciosEstudiantiles.Dominio.Usuarios;
 
 namespace ServiciosEstudiantiles.Infraestructura.Persistencia;
 
-/// <summary>
-/// Puente entre las clases del Dominio y las tablas de PostgreSQL.
-/// </summary>
 public class AppDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> opciones) : base(opciones) { }
+    public AppDbContext(DbContextOptions<AppDbContext> opciones)
+        : base(opciones)
+    {
+    }
 
     protected override void OnModelCreating(ModelBuilder modelo)
     {
-        // Entidades que se guardan en la base de datos
         modelo.Entity<Usuario>();
         modelo.Entity<CodigoVerificacion>();
+
         modelo.Entity<Actividad>();
+        modelo.Entity<ActividadHorario>();
+
         modelo.Entity<Inscripcion>();
         modelo.Entity<TipoDocumento>();
         modelo.Entity<Documento>();
@@ -40,45 +40,85 @@ public class AppDbContext : DbContext
         modelo.Entity<Urgencia>();
         modelo.Entity<Campana>();
         modelo.Entity<RegistroAcceso>();
-
-        // Entidades de deportes
         modelo.Entity<Deporte>();
         modelo.Entity<CoachDeporte>();
 
-        // Los enums que siguen existiendo se guardan como texto
-        modelo.Entity<Usuario>().Property(u => u.Rol).HasConversion<string>();
-        modelo.Entity<TipoDocumento>().Property(t => t.Contexto).HasConversion<string>();
-        modelo.Entity<Documento>().Property(d => d.Contexto).HasConversion<string>();
-        modelo.Entity<Documento>().Property(d => d.Estado).HasConversion<string>();
-        modelo.Entity<Urgencia>().Property(u => u.Triage).HasConversion<string>();
+        // Conversiones de enumeraciones.
+        modelo.Entity<Usuario>()
+            .Property(u => u.Rol)
+            .HasConversion<string>();
 
-        // Relación entre actividad y deporte
+        modelo.Entity<TipoDocumento>()
+            .Property(t => t.Contexto)
+            .HasConversion<string>();
+
+        modelo.Entity<Documento>()
+            .Property(d => d.Contexto)
+            .HasConversion<string>();
+
+        modelo.Entity<Documento>()
+            .Property(d => d.Estado)
+            .HasConversion<string>();
+
+        modelo.Entity<Urgencia>()
+            .Property(u => u.Triage)
+            .HasConversion<string>();
+
+        // Relación entre actividad y deporte.
         modelo.Entity<Actividad>()
             .HasOne<Deporte>()
             .WithMany()
             .HasForeignKey(a => a.DeporteId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // Relación entre coach y usuario
+        // Una actividad puede tener varios bloques de horario.
+        // Cada bloque pertenece a una sola actividad.
+        modelo.Entity<Actividad>()
+            .HasMany(a => a.Horarios)
+            .WithOne()
+            .HasForeignKey(h => h.ActividadId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Configuración de los bloques de horario.
+        modelo.Entity<ActividadHorario>()
+            .Property(h => h.Dia)
+            .HasMaxLength(10)
+            .IsRequired();
+
+        modelo.Entity<ActividadHorario>()
+            .Property(h => h.Grupo)
+            .HasMaxLength(80);
+
+        modelo.Entity<ActividadHorario>()
+            .HasIndex(h => new
+            {
+                h.ActividadId,
+                h.Dia
+            });
+
+        // Relación entre coach y usuario.
         modelo.Entity<CoachDeporte>()
             .HasOne<Usuario>()
             .WithMany()
             .HasForeignKey(cd => cd.CoachId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // Relación entre autorización y deporte
+        // Relación entre coach y deporte.
         modelo.Entity<CoachDeporte>()
             .HasOne<Deporte>()
             .WithMany()
             .HasForeignKey(cd => cd.DeporteId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // Un coach no puede tener duplicada la autorización de un deporte
         modelo.Entity<CoachDeporte>()
-            .HasIndex(cd => new { cd.CoachId, cd.DeporteId })
+            .HasIndex(cd => new
+            {
+                cd.CoachId,
+                cd.DeporteId
+            })
             .IsUnique();
 
-        // Las entregas de insumos viven en su propia tabla: entrega_insumo
+        // Entregas de insumos pertenecientes a una consulta.
         modelo.Entity<Consulta>().OwnsMany(c => c.Entregas, entrega =>
         {
             entrega.ToTable("entrega_insumo");
@@ -87,17 +127,25 @@ public class AppDbContext : DbContext
             entrega.HasKey("Id");
         });
 
-        // Nombres en minúsculas con guiones bajos para tablas y columnas
+        // Convención de nombres snake_case para tablas y columnas.
         foreach (var entidad in modelo.Model.GetEntityTypes())
         {
             if (!entidad.IsOwned())
+            {
                 entidad.SetTableName(ASnakeCase(entidad.ClrType.Name));
+            }
 
             foreach (var propiedad in entidad.GetProperties())
+            {
                 propiedad.SetColumnName(ASnakeCase(propiedad.Name));
+            }
         }
     }
 
-    private static string ASnakeCase(string nombre) =>
-        Regex.Replace(nombre, "(?<!^)([A-Z])", "_$1").ToLowerInvariant();
+    private static string ASnakeCase(string nombre)
+    {
+        return Regex
+            .Replace(nombre, "(?<!^)([A-Z])", "_$1")
+            .ToLowerInvariant();
+    }
 }

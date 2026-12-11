@@ -4,6 +4,7 @@ using ServiciosEstudiantiles.Aplicacion.Comun;
 using ServiciosEstudiantiles.Dominio.Actividades;
 using ServiciosEstudiantiles.Dominio.Comun;
 using ServiciosEstudiantiles.Infraestructura.Actividades;
+using ServiciosEstudiantiles.Infraestructura.Comun;
 using ServiciosEstudiantiles.Infraestructura.Deportes;
 using ServiciosEstudiantiles.Infraestructura.Documentos;
 using ServiciosEstudiantiles.Infraestructura.Inscripciones;
@@ -15,20 +16,44 @@ namespace ServiciosEstudiantiles.Pruebas;
 
 public class ActividadServicioPruebas
 {
-    private static ActividadServicio CrearServicio() =>
+    /// <summary>
+    /// Repositorio vacío para las pruebas que asignan coaches.
+    /// Evita que las actividades de la semilla interfieran
+    /// con las pruebas de disponibilidad.
+    /// </summary>
+    private sealed class ActividadRepositorioVacio
+        : RepositorioEnMemoria<Actividad>, IActividadRepositorio
+    {
+        public ActividadRepositorioVacio() : base()
+        {
+        }
+    }
+
+    private static ActividadServicio CrearServicio(
+        IActividadRepositorio? actividades = null) =>
         new(
-            new ActividadRepositorioEnMemoria(),
+            actividades ?? new ActividadRepositorioEnMemoria(),
             new InscripcionRepositorioEnMemoria(),
             new UsuarioRepositorioEnMemoria(),
             new TipoDocumentoRepositorioEnMemoria(),
             new DeporteRepositorioEnMemoria(),
-            new CoachDeporteRepositorioEnMemoria(),
             new TransaccionEnMemoria());
+
+    private static List<GuardarActividadHorarioSolicitud> HorariosPrueba() =>
+        new()
+        {
+            new GuardarActividadHorarioSolicitud(
+                "Lunes",
+                null,
+                new TimeOnly(10, 0),
+                new TimeOnly(12, 0))
+        };
 
     private static GuardarActividadSolicitud Solicitud(
         int deporteId = 1,
         int? coachId = null,
-        string? deporteNuevo = null) =>
+        string? deporteNuevo = null,
+        string? instructorNombre = null) =>
         new(
             "Actividad de prueba",
             deporteId,
@@ -36,7 +61,12 @@ public class ActividadServicioPruebas
             20,
             new List<int>(),
             coachId,
-            deporteNuevo);
+            deporteNuevo,
+            instructorNombre,
+            coachId.HasValue ? HorariosPrueba() : null);
+
+    private static ActividadServicio CrearServicioParaAsignacion() =>
+        CrearServicio(new ActividadRepositorioVacio());
 
     [Fact]
     public async Task Estan_cargadas_las_23_actividades_deportivas_del_cartel()
@@ -90,7 +120,6 @@ public class ActividadServicioPruebas
             new UsuarioRepositorioEnMemoria(),
             new TipoDocumentoRepositorioEnMemoria(),
             new DeporteRepositorioEnMemoria(),
-            new CoachDeporteRepositorioEnMemoria(),
             new TransaccionEnMemoria());
 
         var coach = new UsuarioActual(2, Rol.Coach);
@@ -169,27 +198,30 @@ public class ActividadServicioPruebas
     }
 
     [Fact]
-    public async Task Administrador_no_puede_asignar_coach_sin_autorizacion()
+    public async Task Administrador_puede_asignar_coach_sin_autorizacion_de_deporte()
     {
         var admin = new UsuarioActual(1, Rol.Administrador);
 
-        await Assert.ThrowsAsync<AccesoDenegadoException>(() =>
-            CrearServicio().CrearAsync(
-                admin,
-                Solicitud(deporteId: 2, coachId: 2)));
+        var actividad = await CrearServicioParaAsignacion().CrearAsync(
+            admin,
+            Solicitud(deporteId: 2, coachId: 2));
+
+        Assert.Equal(2, actividad.CoachId);
+        Assert.NotEmpty(actividad.Horarios!);
     }
 
     [Fact]
-    public async Task Administrador_puede_asignar_coach_autorizado()
+    public async Task Administrador_puede_asignar_coach_activo()
     {
         var admin = new UsuarioActual(1, Rol.Administrador);
 
-        var actividad = await CrearServicio().CrearAsync(
+        var actividad = await CrearServicioParaAsignacion().CrearAsync(
             admin,
             Solicitud(deporteId: 5, coachId: 2));
 
         Assert.Equal(2, actividad.CoachId);
         Assert.Equal("Taekwondo", actividad.Deporte);
+        Assert.NotEmpty(actividad.Horarios!);
     }
 
     [Fact]
@@ -209,23 +241,11 @@ public class ActividadServicioPruebas
     }
 
     [Fact]
-    public async Task Administrador_puede_crear_deporte_nuevo_y_autorizar_coach()
+    public async Task Administrador_puede_crear_deporte_nuevo_y_asignar_coach()
     {
         var admin = new UsuarioActual(1, Rol.Administrador);
 
-        var deportes = new DeporteRepositorioEnMemoria();
-        var autorizaciones = new CoachDeporteRepositorioEnMemoria();
-
-        var servicio = new ActividadServicio(
-            new ActividadRepositorioEnMemoria(),
-            new InscripcionRepositorioEnMemoria(),
-            new UsuarioRepositorioEnMemoria(),
-            new TipoDocumentoRepositorioEnMemoria(),
-            deportes,
-            autorizaciones,
-            new TransaccionEnMemoria());
-
-        var actividad = await servicio.CrearAsync(
+        var actividad = await CrearServicioParaAsignacion().CrearAsync(
             admin,
             Solicitud(
                 deporteId: 0,
@@ -234,13 +254,25 @@ public class ActividadServicioPruebas
 
         Assert.Equal("Escalada deportiva", actividad.Deporte);
         Assert.Equal(2, actividad.CoachId);
+        Assert.NotEmpty(actividad.Horarios!);
+    }
 
-        var autorizacion = await autorizaciones.BuscarAsync(cd =>
-            cd.CoachId == 2 &&
-            cd.DeporteId == actividad.DeporteId &&
-            cd.Activa);
+    [Fact]
+    public async Task Instructor_y_coach_se_guardan_de_forma_independiente()
+    {
+        var admin = new UsuarioActual(1, Rol.Administrador);
 
-        Assert.Single(autorizacion);
+        var actividad = await CrearServicioParaAsignacion().CrearAsync(
+            admin,
+            Solicitud(
+                deporteId: 1,
+                coachId: 2,
+                instructorNombre: "Instructor externo"));
+
+        Assert.Equal(2, actividad.CoachId);
+        Assert.Equal("Instructor externo", actividad.Instructor);
+        Assert.NotEqual("Instructor externo", actividad.Coach);
+        Assert.NotEmpty(actividad.Horarios!);
     }
 
     [Fact]

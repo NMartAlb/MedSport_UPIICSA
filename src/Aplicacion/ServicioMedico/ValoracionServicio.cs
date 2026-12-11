@@ -7,10 +7,43 @@ using ServiciosEstudiantiles.Dominio.ServicioMedico;
 
 namespace ServiciosEstudiantiles.Aplicacion.ServicioMedico;
 
-public record CargarValoracionSolicitud(int AlumnoId, string Resultado, string? Observaciones);
-public record ValoracionDto(int Id, int AlumnoId, DateTimeOffset Fecha, string Resultado, string? Observaciones, string Medico);
+public record CargarValoracionSolicitud(
+    int AlumnoId,
+    decimal? PesoKg,
+    decimal? EstaturaCm,
+    string? PresionArterial,
+    int? FrecuenciaCardiaca,
+    decimal? TemperaturaC,
+    string Resultado,
+    string? Observaciones
+);
 
-/// Valoración médica: la carga el personal médico y la consulta el alumno (RF14, RF15).
+public record EditarValoracionSolicitud(
+    decimal? PesoKg,
+    decimal? EstaturaCm,
+    string? PresionArterial,
+    int? FrecuenciaCardiaca,
+    decimal? TemperaturaC,
+    string Resultado,
+    string? Observaciones
+);
+
+public record ValoracionDto(
+    int Id,
+    int AlumnoId,
+    DateTimeOffset Fecha,
+    decimal? PesoKg,
+    decimal? EstaturaCm,
+    string? PresionArterial,
+    int? FrecuenciaCardiaca,
+    decimal? TemperaturaC,
+    decimal? Imc,
+    string Resultado,
+    string? Observaciones,
+    string Medico
+);
+
+/// Valoración médica: el personal médico registra y edita; el alumno consulta sus reportes.
 public class ValoracionServicio
 {
     private readonly IValoracionRepositorio _valoraciones;
@@ -19,8 +52,12 @@ public class ValoracionServicio
     private readonly AuditoriaServicio _auditoria;
     private readonly TimeProvider _reloj;
 
-    public ValoracionServicio(IValoracionRepositorio valoraciones, IUsuarioRepositorio usuarios,
-        NotificacionServicio notificaciones, AuditoriaServicio auditoria, TimeProvider reloj)
+    public ValoracionServicio(
+        IValoracionRepositorio valoraciones,
+        IUsuarioRepositorio usuarios,
+        NotificacionServicio notificaciones,
+        AuditoriaServicio auditoria,
+        TimeProvider reloj)
     {
         _valoraciones = valoraciones;
         _usuarios = usuarios;
@@ -29,50 +66,212 @@ public class ValoracionServicio
         _reloj = reloj;
     }
 
-    public async Task<ValoracionDto> CargarAsync(UsuarioActual medico, CargarValoracionSolicitud solicitud)
+    public async Task<ValoracionDto> CargarAsync(
+        UsuarioActual medico,
+        CargarValoracionSolicitud solicitud)
     {
         var alumno = await _usuarios.ObtenerAlumnoAsync(solicitud.AlumnoId);
-        if (string.IsNullOrWhiteSpace(solicitud.Resultado) || solicitud.Resultado.Length > 500)
-            throw new ReglaNegocioException("El resultado es obligatorio (máximo 500 caracteres).");
-        if ((solicitud.Observaciones?.Length ?? 0) > 1000)
-            throw new ReglaNegocioException("Las observaciones no pueden exceder 1000 caracteres.");
+
+        ValidarDatos(
+            solicitud.PesoKg,
+            solicitud.EstaturaCm,
+            solicitud.PresionArterial,
+            solicitud.FrecuenciaCardiaca,
+            solicitud.TemperaturaC,
+            solicitud.Resultado,
+            solicitud.Observaciones
+        );
 
         var valoracion = await _valoraciones.AgregarAsync(new Valoracion
         {
             AlumnoId = alumno.Id,
             MedicoId = medico.Id,
             Fecha = _reloj.GetUtcNow(),
+
+            PesoKg = solicitud.PesoKg,
+            EstaturaCm = solicitud.EstaturaCm,
+            PresionArterial = Normalizar(solicitud.PresionArterial),
+            FrecuenciaCardiaca = solicitud.FrecuenciaCardiaca,
+            TemperaturaC = solicitud.TemperaturaC,
+            Imc = CalcularImc(solicitud.PesoKg, solicitud.EstaturaCm),
+
             Resultado = solicitud.Resultado.Trim(),
-            Observaciones = solicitud.Observaciones?.Trim()
+            Observaciones = Normalizar(solicitud.Observaciones)
         });
 
-        await _auditoria.RegistrarAsync(medico.Id, "Carga valoración médica", $"Alumno {alumno.Id}");
-        await _notificaciones.NotificarAsync(alumno.Id, "Ya está disponible tu valoración médica.");
+        await _auditoria.RegistrarAsync(
+            medico.Id,
+            "Carga valoración médica",
+            $"Alumno {alumno.Id}"
+        );
+
+        await _notificaciones.NotificarAsync(
+            alumno.Id,
+            "Ya está disponible tu valoración médica."
+        );
+
         return await MapearAsync(valoracion);
     }
 
-    public async Task<IReadOnlyList<ValoracionDto>> MisValoracionesAsync(UsuarioActual alumno) =>
-        await ListarDeAlumnoAsync(alumno.Id);
+    public async Task<ValoracionDto> EditarAsync(
+        UsuarioActual medico,
+        int valoracionId,
+        EditarValoracionSolicitud solicitud)
+    {
+        var valoracion = (await _valoraciones.BuscarAsync(
+            v => v.Id == valoracionId
+        )).FirstOrDefault();
 
-    public async Task<IReadOnlyList<ValoracionDto>> PorAlumnoAsync(UsuarioActual medico, int alumnoId)
+        if (valoracion is null)
+            throw new ReglaNegocioException("No se encontró la valoración médica.");
+
+        ValidarDatos(
+            solicitud.PesoKg,
+            solicitud.EstaturaCm,
+            solicitud.PresionArterial,
+            solicitud.FrecuenciaCardiaca,
+            solicitud.TemperaturaC,
+            solicitud.Resultado,
+            solicitud.Observaciones
+        );
+
+        valoracion.PesoKg = solicitud.PesoKg;
+        valoracion.EstaturaCm = solicitud.EstaturaCm;
+        valoracion.PresionArterial = Normalizar(solicitud.PresionArterial);
+        valoracion.FrecuenciaCardiaca = solicitud.FrecuenciaCardiaca;
+        valoracion.TemperaturaC = solicitud.TemperaturaC;
+        valoracion.Imc = CalcularImc(
+            solicitud.PesoKg,
+            solicitud.EstaturaCm
+        );
+
+        valoracion.Resultado = solicitud.Resultado.Trim();
+        valoracion.Observaciones = Normalizar(solicitud.Observaciones);
+
+        await _valoraciones.ActualizarAsync(valoracion);
+
+        await _auditoria.RegistrarAsync(
+            medico.Id,
+            "Edita valoración médica",
+            $"Valoración {valoracion.Id}, alumno {valoracion.AlumnoId}"
+        );
+
+        return await MapearAsync(valoracion);
+    }
+
+    public async Task<IReadOnlyList<ValoracionDto>> MisValoracionesAsync(
+        UsuarioActual alumno)
+    {
+        return await ListarDeAlumnoAsync(alumno.Id);
+    }
+
+    public async Task<IReadOnlyList<ValoracionDto>> PorAlumnoAsync(
+        UsuarioActual medico,
+        int alumnoId)
     {
         await _usuarios.ObtenerAlumnoAsync(alumnoId);
-        await _auditoria.RegistrarAsync(medico.Id, "Consulta valoraciones", $"Alumno {alumnoId}");
+
+        await _auditoria.RegistrarAsync(
+            medico.Id,
+            "Consulta valoraciones",
+            $"Alumno {alumnoId}"
+        );
+
         return await ListarDeAlumnoAsync(alumnoId);
     }
 
-    private async Task<IReadOnlyList<ValoracionDto>> ListarDeAlumnoAsync(int alumnoId)
+    private async Task<IReadOnlyList<ValoracionDto>> ListarDeAlumnoAsync(
+        int alumnoId)
     {
-        var lista = await _valoraciones.BuscarAsync(v => v.AlumnoId == alumnoId);
+        var lista = await _valoraciones.BuscarAsync(
+            v => v.AlumnoId == alumnoId
+        );
+
         var resultado = new List<ValoracionDto>();
-        foreach (var v in lista.OrderByDescending(v => v.Fecha)) resultado.Add(await MapearAsync(v));
+
+        foreach (var valoracion in lista.OrderByDescending(v => v.Fecha))
+        {
+            resultado.Add(await MapearAsync(valoracion));
+        }
+
         return resultado;
     }
 
-    private async Task<ValoracionDto> MapearAsync(Valoracion v)
+    private async Task<ValoracionDto> MapearAsync(Valoracion valoracion)
     {
-        var medico = await _usuarios.ObtenerAsync(v.MedicoId);
-        return new ValoracionDto(v.Id, v.AlumnoId, v.Fecha, v.Resultado, v.Observaciones,
-            medico?.NombreCompleto ?? "Personal médico");
+        var medico = await _usuarios.ObtenerAsync(valoracion.MedicoId);
+
+        return new ValoracionDto(
+            valoracion.Id,
+            valoracion.AlumnoId,
+            valoracion.Fecha,
+            valoracion.PesoKg,
+            valoracion.EstaturaCm,
+            valoracion.PresionArterial,
+            valoracion.FrecuenciaCardiaca,
+            valoracion.TemperaturaC,
+            valoracion.Imc,
+            valoracion.Resultado,
+            valoracion.Observaciones,
+            medico?.NombreCompleto ?? "Personal médico"
+        );
+    }
+
+    private static decimal? CalcularImc(
+        decimal? pesoKg,
+        decimal? estaturaCm)
+    {
+        if (!pesoKg.HasValue || !estaturaCm.HasValue)
+            return null;
+
+        if (pesoKg.Value <= 0 || estaturaCm.Value <= 0)
+            return null;
+
+        var estaturaMetros = estaturaCm.Value / 100m;
+
+        return Math.Round(
+            pesoKg.Value / (estaturaMetros * estaturaMetros),
+            2
+        );
+    }
+
+    private static void ValidarDatos(
+        decimal? pesoKg,
+        decimal? estaturaCm,
+        string? presionArterial,
+        int? frecuenciaCardiaca,
+        decimal? temperaturaC,
+        string? resultado,
+        string? observaciones)
+    {
+        if (pesoKg.HasValue && (pesoKg.Value <= 0 || pesoKg.Value > 999))
+            throw new ReglaNegocioException("El peso debe ser mayor que 0 y no exceder 999 kg.");
+
+        if (estaturaCm.HasValue && (estaturaCm.Value <= 0 || estaturaCm.Value > 300))
+            throw new ReglaNegocioException("La estatura debe ser mayor que 0 y no exceder 300 cm.");
+
+        if (presionArterial?.Length > 20)
+            throw new ReglaNegocioException("La presión arterial no puede exceder 20 caracteres.");
+
+        if (frecuenciaCardiaca.HasValue &&
+            (frecuenciaCardiaca.Value <= 0 || frecuenciaCardiaca.Value > 500))
+            throw new ReglaNegocioException("La frecuencia cardiaca debe estar entre 1 y 500.");
+
+        if (temperaturaC.HasValue &&
+            (temperaturaC.Value <= 0 || temperaturaC.Value > 100))
+            throw new ReglaNegocioException("La temperatura debe ser mayor que 0 y no exceder 100 °C.");
+
+        if (string.IsNullOrWhiteSpace(resultado) || resultado.Trim().Length > 500)
+            throw new ReglaNegocioException("El resultado es obligatorio (máximo 500 caracteres).");
+
+        if ((observaciones?.Length ?? 0) > 1000)
+            throw new ReglaNegocioException("Las observaciones no pueden exceder 1000 caracteres.");
+    }
+
+    private static string? Normalizar(string? texto)
+    {
+        return string.IsNullOrWhiteSpace(texto)
+            ? null
+            : texto.Trim();
     }
 }
