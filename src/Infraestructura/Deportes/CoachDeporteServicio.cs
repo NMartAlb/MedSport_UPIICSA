@@ -43,37 +43,40 @@ public class CoachDeporteServicio
             .ToList();
     }
 
-    public async Task<IReadOnlyList<CoachDeporteDto>> ListarCoachesAsync()
-    {
-        var coaches = await _usuarios.BuscarAsync(u =>
-            u.Rol == Rol.Coach && u.Activo);
 
-        var deportes = await _deportes.BuscarAsync(d => d.Activo);
+public async Task<IReadOnlyList<CoachDeporteDto>> ListarCoachesAsync()
+{
+    var coaches = await _usuarios.BuscarAsync(u =>
+        u.Rol == Rol.Coach && u.Activo);
 
-        var autorizaciones = await _coachDeportes.BuscarAsync(a => a.Activa);
+    var deportes = await _deportes.BuscarAsync(d => d.Activo);
 
-        return coaches
-            .OrderBy(c => c.NombreCompleto)
-            .Select(coach =>
-            {
-                var ids = autorizaciones
-                    .Where(a => a.CoachId == coach.Id)
-                    .Select(a => a.DeporteId)
-                    .ToHashSet();
+    var autorizaciones = await _coachDeportes.BuscarAsync(a => a.Activa);
 
-                var asignados = deportes
-                    .Where(d => ids.Contains(d.Id))
-                    .OrderBy(d => d.Nombre)
-                    .Select(d => new DeporteDto(d.Id, d.Nombre))
-                    .ToList();
+    return coaches
+        .Select(coach =>
+        {
+            var ids = autorizaciones
+                .Where(a => a.CoachId == coach.Id)
+                .Select(a => a.DeporteId)
+                .ToHashSet();
 
-                return new CoachDeporteDto(
-                    coach.Id,
-                    coach.NombreCompleto,
-                    asignados);
-            })
-            .ToList();
-    }
+            var asignados = deportes
+                .Where(d => ids.Contains(d.Id))
+                .OrderBy(d => d.Nombre)
+                .Select(d => new DeporteDto(d.Id, d.Nombre))
+                .ToList();
+
+            return new CoachDeporteDto(
+                coach.Id,
+                coach.NombreCompleto,
+                asignados);
+        })
+        .Where(coach => coach.Deportes.Count > 0)
+        .OrderBy(coach => coach.Coach)
+        .ToList();
+}
+
 
     public async Task<IReadOnlyList<DeporteDto>> ListarMisDeportesAsync(
         UsuarioActual quien)
