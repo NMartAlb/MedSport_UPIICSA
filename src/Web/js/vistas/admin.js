@@ -1,3 +1,4 @@
+
 import { api } from "../api.js";
 import {
   $,
@@ -43,6 +44,111 @@ const opcionesRol = (seleccionado) =>
 async function usuarios(sesion) {
   const lista = await api.get("/api/usuarios");
 
+  const activos = lista.filter(u => u.activo);
+  const inactivos = lista.filter(u => !u.activo);
+
+  const categoriaUsuario = (rol) => {
+    switch (rol) {
+      case "Alumno":
+        return "alumnos";
+      case "Coach":
+        return "coaches";
+      case "PersonalMedico":
+        return "medicos";
+      default:
+        return "otros";
+    }
+  };
+
+  const tieneNombreSeparado = (u) =>
+    Boolean(
+      u.nombres?.trim() &&
+      u.primerApellido?.trim() &&
+      u.segundoApellido?.trim()
+    );
+
+  const estadoNombre = (u) =>
+    tieneNombreSeparado(u)
+      ? ""
+      : '<small class="vacio">Pendiente de captura</small>';
+
+  const categorias = [
+    { id: "todos", nombre: "Todos" },
+    { id: "alumnos", nombre: "Alumnos" },
+    { id: "coaches", nombre: "Coaches" },
+    { id: "medicos", nombre: "Servicio médico" },
+    { id: "otros", nombre: "Otros" }
+  ];
+
+  const conteo = {
+    todos: activos.length,
+    alumnos: activos.filter(u => u.rol === "Alumno").length,
+    coaches: activos.filter(u => u.rol === "Coach").length,
+    medicos: activos.filter(u => u.rol === "PersonalMedico").length,
+    otros: activos.filter(
+      u => !["Alumno", "Coach", "PersonalMedico"].includes(u.rol)
+    ).length
+  };
+
+  const filaUsuario = (u, inactivo = false) => `
+    <tr
+      data-id="${u.id}"
+      ${!inactivo ? `data-categoria="${categoriaUsuario(u.rol)}"` : ""}
+    >
+      <td>${esc(u.correo)}</td>
+
+      <td>
+        ${esc(u.nombreCompleto)}
+        ${estadoNombre(u)}
+      </td>
+
+      <td>
+        ${inactivo
+          ? esc(etiqueta(u.rol))
+          : `
+            <select
+              class="cambiar-rol"
+              ${u.id === sesion.usuarioId ? "disabled" : ""}
+            >
+              ${opcionesRol(u.rol)}
+            </select>
+          `
+        }
+      </td>
+
+      <td>
+        ${inactivo
+          ? insignia("Rechazado").replace("Rechazado", "Inactivo")
+          : insignia("Aprobado").replace("Aprobado", "Activo")
+        }
+      </td>
+
+      <td>
+        <button
+          type="button"
+          class="secundario"
+          data-editar-nombre
+        >
+          Editar nombre
+        </button>
+
+        ${
+          u.id === sesion.usuarioId
+            ? '<span class="vacio">Cuenta actual</span>'
+            : `
+              <button
+                type="button"
+                class="secundario"
+                data-activo="${inactivo ? "1" : "0"}"
+              >
+                ${inactivo ? "Reactivar" : "Desactivar"}
+              </button>
+            `
+        }
+      </td>
+    </tr>
+  `;
+
   mostrar(`
     <h2>Usuarios y roles</h2>
 
@@ -63,8 +169,33 @@ async function usuarios(sesion) {
         </label>
 
         <label>
-          Nombre completo
-          <input name="nombre" maxlength="120" required>
+          Nombres
+          <input
+            type="text"
+            name="nombres"
+            maxlength="120"
+            required
+          >
+        </label>
+
+        <label>
+          Primer apellido
+          <input
+            type="text"
+            name="primerApellido"
+            maxlength="120"
+            required
+          >
+        </label>
+
+        <label>
+          Segundo apellido
+          <input
+            type="text"
+            name="segundoApellido"
+            maxlength="120"
+            required
+          >
         </label>
 
         <label>
@@ -78,76 +209,190 @@ async function usuarios(sesion) {
       <button type="submit">Dar de alta</button>
     </form>
 
-    <div class="tabla-envoltura">
-      <table>
-        <thead>
-          <tr>
-            <th>Correo</th>
-            <th>Nombre</th>
-            <th>Rol</th>
-            <th>Estado</th>
-            <th></th>
-          </tr>
-        </thead>
+    <section class="tarjeta">
+      <h3>Administración de cuentas</h3>
 
-        <tbody>
-          ${lista.map((u) => `
-            <tr data-id="${u.id}">
-              <td>${esc(u.correo)}</td>
-              <td>${esc(u.nombreCompleto)}</td>
+      <div class="fila-formulario">
+        <button
+          type="button"
+          class="secundario vista-usuarios"
+          data-vista="activos"
+          aria-pressed="true"
+        >
+          Cuentas activas (${activos.length})
+        </button>
 
-              <td>
-                <select
-                  class="cambiar-rol"
-                  ${u.id === sesion.usuarioId ? "disabled" : ""}
-                >
-                  ${opcionesRol(u.rol)}
-                </select>
-              </td>
+        <button
+          type="button"
+          class="secundario vista-usuarios"
+          data-vista="inactivos"
+          aria-pressed="false"
+        >
+          Cuentas inactivas (${inactivos.length})
+        </button>
+      </div>
 
-              <td>
-                ${
-                  u.activo
-                    ? insignia("Aprobado").replace("Aprobado", "Activo")
-                    : insignia("Rechazado").replace("Rechazado", "Inactivo")
-                }
-              </td>
+      <div id="vista-activos">
+        <h3>Usuarios activos</h3>
 
-              <td>
-                ${
-                  u.id === sesion.usuarioId
-                    ? ""
-                    : `
-                      <button
-                        type="button"
-                        class="secundario"
-                        data-activo="${u.activo ? "0" : "1"}"
-                      >
-                        ${u.activo ? "Desactivar" : "Activar"}
-                      </button>
-                    `
-                }
-              </td>
-            </tr>
+        <p class="vacio">
+          Estas cuentas pueden iniciar sesión en el sistema.
+        </p>
+
+        <div id="filtros-usuarios" class="fila-formulario">
+          ${categorias.map(c => `
+            <button
+              type="button"
+              class="secundario filtro-usuarios"
+              data-filtro="${c.id}"
+              aria-pressed="${c.id === "todos" ? "true" : "false"}"
+            >
+              ${c.nombre} (${conteo[c.id]})
+            </button>
           `).join("")}
-        </tbody>
-      </table>
-    </div>
+        </div>
+
+        <div class="tabla-envoltura">
+          <table>
+            <thead>
+              <tr>
+                <th>Correo</th>
+                <th>Nombre completo</th>
+                <th>Rol</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+
+            <tbody id="tabla-usuarios">
+              ${activos.map(u => filaUsuario(u)).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <p id="usuarios-vacio-filtro" class="vacio" hidden>
+          No hay usuarios registrados en esta categoría.
+        </p>
+      </div>
+
+      <div id="vista-inactivos" hidden>
+        <h3>Cuentas inactivas</h3>
+
+        <p class="vacio">
+          Estas cuentas no pueden iniciar sesión. Puedes reactivarlas
+          para devolverles el acceso sin crear una cuenta nueva.
+        </p>
+
+        <div class="tabla-envoltura">
+          <table>
+            <thead>
+              <tr>
+                <th>Correo</th>
+                <th>Nombre completo</th>
+                <th>Rol</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+
+            <tbody id="tabla-usuarios-inactivos">
+              ${inactivos.map(u => filaUsuario(u, true)).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        ${inactivos.length === 0 ? `
+          <p class="vacio">No hay cuentas inactivas.</p>
+        ` : ""}
+      </div>
+    </section>
   `);
+
+  // ----------------------------------------------------------
+  // CAMBIAR ENTRE CUENTAS ACTIVAS E INACTIVAS
+  // ----------------------------------------------------------
+
+  document.querySelectorAll(".vista-usuarios").forEach(boton => {
+    boton.addEventListener("click", () => {
+      const vista = boton.dataset.vista;
+
+      $("#vista-activos").hidden = vista !== "activos";
+      $("#vista-inactivos").hidden = vista !== "inactivos";
+
+      document.querySelectorAll(".vista-usuarios").forEach(b => {
+        b.setAttribute(
+          "aria-pressed",
+          b.dataset.vista === vista ? "true" : "false"
+        );
+      });
+    });
+  });
+
+  // ----------------------------------------------------------
+  // FILTRAR USUARIOS ACTIVOS POR CATEGORÍA
+  // ----------------------------------------------------------
+
+  const aplicarFiltro = (categoria) => {
+    const filas = document.querySelectorAll("#tabla-usuarios tr");
+    let visibles = 0;
+
+    filas.forEach(fila => {
+      const coincide =
+        categoria === "todos" ||
+        fila.dataset.categoria === categoria;
+
+      fila.hidden = !coincide;
+
+      if (coincide) visibles++;
+    });
+
+    $("#usuarios-vacio-filtro").hidden = visibles > 0;
+
+    document.querySelectorAll(".filtro-usuarios").forEach(boton => {
+      boton.setAttribute(
+        "aria-pressed",
+        boton.dataset.filtro === categoria ? "true" : "false"
+      );
+    });
+  };
+
+  $("#filtros-usuarios").addEventListener("click", e => {
+    const boton = e.target.closest(".filtro-usuarios");
+    if (!boton) return;
+
+    aplicarFiltro(boton.dataset.filtro);
+  });
+
+  // ----------------------------------------------------------
+  // CREAR USUARIO
+  // ----------------------------------------------------------
 
   $("#form-usuario").addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const f = e.target.elements;
+
+    const solicitud = {
+      correo: f.correo.value.trim(),
+      nombres: f.nombres.value.trim(),
+      primerApellido: f.primerApellido.value.trim(),
+      segundoApellido: f.segundoApellido.value.trim(),
+      rol: f.rol.value
+    };
+
+    if (
+      !solicitud.nombres ||
+      !solicitud.primerApellido ||
+      !solicitud.segundoApellido
+    ) {
+      aviso("Captura los nombres y ambos apellidos.", "error");
+      return;
+    }
+
     let listo = false;
 
     await intentar(async () => {
-      await api.post("/api/usuarios", {
-        correo: f.correo.value.trim(),
-        nombreCompleto: f.nombre.value.trim(),
-        rol: f.rol.value
-      });
-
+      await api.post("/api/usuarios", solicitud);
       listo = true;
     });
 
@@ -157,7 +402,81 @@ async function usuarios(sesion) {
     }
   });
 
-  $("#contenido tbody").addEventListener("change", async (e) => {
+  // ----------------------------------------------------------
+  // EDITAR NOMBRES Y APELLIDOS
+  // ----------------------------------------------------------
+
+  const editarNombre = async (e) => {
+    const boton = e.target.closest("[data-editar-nombre]");
+    if (!boton) return;
+
+    const fila = boton.closest("tr");
+    const id = Number(fila.dataset.id);
+    const usuario = lista.find(u => u.id === id);
+
+    if (!usuario) return;
+
+    const nombres = window.prompt(
+      "Escribe los nombres:",
+      usuario.nombres ?? ""
+    );
+
+    if (nombres === null) return;
+
+    const primerApellido = window.prompt(
+      "Escribe el primer apellido:",
+      usuario.primerApellido ?? ""
+    );
+
+    if (primerApellido === null) return;
+
+    const segundoApellido = window.prompt(
+      "Escribe el segundo apellido:",
+      usuario.segundoApellido ?? ""
+    );
+
+    if (segundoApellido === null) return;
+
+    const solicitud = {
+      nombres: nombres.trim(),
+      primerApellido: primerApellido.trim(),
+      segundoApellido: segundoApellido.trim()
+    };
+
+    if (
+      !solicitud.nombres ||
+      !solicitud.primerApellido ||
+      !solicitud.segundoApellido
+    ) {
+      aviso("Los tres campos son obligatorios.", "error");
+      return;
+    }
+
+    let listo = false;
+
+    await intentar(async () => {
+      await api.put(
+        `/api/usuarios/${id}/nombre`,
+        solicitud
+      );
+
+      listo = true;
+    });
+
+    if (listo) {
+      aviso("Nombre actualizado correctamente.");
+      await usuarios(sesion);
+    }
+  };
+
+  $("#tabla-usuarios").addEventListener("click", editarNombre);
+  $("#tabla-usuarios-inactivos").addEventListener("click", editarNombre);
+
+  // ----------------------------------------------------------
+  // CAMBIAR ROL DE UNA CUENTA ACTIVA
+  // ----------------------------------------------------------
+
+  $("#tabla-usuarios").addEventListener("change", async (e) => {
     if (!e.target.classList.contains("cambiar-rol")) return;
 
     const id = Number(e.target.closest("tr").dataset.id);
@@ -179,26 +498,47 @@ async function usuarios(sesion) {
     if (!listo) await usuarios(sesion);
   });
 
-  $("#contenido tbody").addEventListener("click", async (e) => {
+  // ----------------------------------------------------------
+  // DESACTIVAR O REACTIVAR CUENTAS
+  // ----------------------------------------------------------
+
+  const cambiarEstado = async (e) => {
     const boton = e.target.closest("button[data-activo]");
     if (!boton) return;
 
-    const id = Number(boton.closest("tr").dataset.id);
+    const fila = boton.closest("tr");
+    const id = Number(fila.dataset.id);
+    const activo = boton.dataset.activo === "1";
+
+    const confirmacion = activo
+      ? "¿Deseas reactivar esta cuenta? El usuario podrá iniciar sesión nuevamente."
+      : "¿Deseas desactivar esta cuenta? Desaparecerá de la lista de usuarios activos.";
+
+    if (!window.confirm(confirmacion)) return;
+
     let listo = false;
 
     await intentar(async () => {
       await api.put(`/api/usuarios/${id}/activo`, {
-        activo: boton.dataset.activo === "1"
+        activo
       });
 
       listo = true;
     });
 
     if (listo) {
-      aviso("Estado del usuario actualizado.");
+      aviso(
+        activo
+          ? "Cuenta reactivada correctamente."
+          : "Cuenta desactivada correctamente."
+      );
+
       await usuarios(sesion);
     }
-  });
+  };
+
+  $("#tabla-usuarios").addEventListener("click", cambiarEstado);
+  $("#tabla-usuarios-inactivos").addEventListener("click", cambiarEstado);
 }
 
 

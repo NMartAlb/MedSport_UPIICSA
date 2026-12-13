@@ -8,22 +8,40 @@ using ServiciosEstudiantiles.Dominio.Usuarios;
 namespace ServiciosEstudiantiles.Aplicacion.Auth;
 
 public record SolicitarCodigoSolicitud(string Correo);
-public record VerificarCodigoSolicitud(string Correo, string Codigo);
+
+public record VerificarCodigoSolicitud(
+    string Correo,
+    string Codigo);
 
 public record CrearContrasenaSolicitud(
     string Correo,
     string TokenRegistro,
     string Contrasena,
-    string? NombreCompleto = null,
+    string? Nombres = null,
+    string? PrimerApellido = null,
+    string? SegundoApellido = null,
     string? Boleta = null
-    );
+);
 
-public record LoginSolicitud(string Correo, string Contrasena);
-public record LoginRespuesta(string Token, int UsuarioId, string Correo, string NombreCompleto, string Rol);
+public record LoginSolicitud(
+    string Correo,
+    string Contrasena);
 
-/// Flujo: 1) pide código por correo, 2) verifica el código, 3) crea la contraseña, 4) inicia sesión.
-/// El mismo flujo sirve para registrar cuentas nuevas y restablecer contraseñas existentes.
+public record LoginRespuesta(
+    string Token,
+    int UsuarioId,
+    string Correo,
+    string NombreCompleto,
+    string Rol
+);
 
+/// <summary>
+/// Flujo:
+/// 1) Solicita código por correo.
+/// 2) Verifica el código.
+/// 3) Crea o restablece la contraseña.
+/// 4) Inicia sesión.
+/// </summary>
 public class AutenticacionServicio
 {
     private const int MinutosVigenciaCodigo = 10;
@@ -31,7 +49,9 @@ public class AutenticacionServicio
     private const int MaxIntentosCodigo = 5;
     private const int MaxIntentosLogin = 5;
     private const int MinutosBloqueo = 15;
-    private const string MensajeCodigoInvalido = "Código incorrecto o vencido.";
+
+    private const string MensajeCodigoInvalido =
+        "Código incorrecto o vencido.";
 
     private readonly IUsuarioRepositorio _usuarios;
     private readonly ICodigoVerificacionRepositorio _codigos;
@@ -58,19 +78,32 @@ public class AutenticacionServicio
 
     public async Task SolicitarCodigoAsync(string correoEntrada)
     {
-        if (!ValidadorCorreoInstitucional.EsValido(correoEntrada, out var correo))
-            throw new ReglaNegocioException("Solo se permiten correos institucionales del dominio ipn.mx.");
+        if (!ValidadorCorreoInstitucional.EsValido(
+            correoEntrada,
+            out var correo))
+        {
+            throw new ReglaNegocioException(
+                "Solo se permiten correos institucionales del dominio ipn.mx.");
+        }
 
-        // La respuesta siempre es la misma, exista o no la cuenta, para no revelar quién está registrado.
-        var usuario = (await _usuarios.BuscarAsync(u => u.Correo == correo)).FirstOrDefault();
-        if (usuario is not null && !usuario.Activo) return;
+        var usuario = (await _usuarios.BuscarAsync(
+            u => u.Correo == correo)).FirstOrDefault();
+
+        if (usuario is not null && !usuario.Activo)
+            return;
 
         var ahora = _reloj.GetUtcNow();
         var limite = ahora.AddSeconds(-SegundosEntreCodigos);
-        var recientes = await _codigos.BuscarAsync(c => c.Correo == correo && c.Creado > limite);
-        if (recientes.Count > 0) return;
 
-        var codigo = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        var recientes = await _codigos.BuscarAsync(
+            c => c.Correo == correo && c.Creado > limite);
+
+        if (recientes.Count > 0)
+            return;
+
+        var codigo = RandomNumberGenerator
+            .GetInt32(100000, 1000000)
+            .ToString();
 
         await _codigos.AgregarAsync(new CodigoVerificacion
         {
@@ -83,20 +116,29 @@ public class AutenticacionServicio
         await _correo.EnviarAsync(
             correo,
             "Tu código de verificación",
-            $"Tu código de verificación es {codigo}. Vence en {MinutosVigenciaCodigo} minutos. " +
+            $"Tu código de verificación es {codigo}. " +
+            $"Vence en {MinutosVigenciaCodigo} minutos. " +
             "Si no lo solicitaste, ignora este mensaje.");
     }
 
-    /// Verifica el código y devuelve un token de un solo uso para crear la contraseña.
-    public async Task<string> VerificarCodigoAsync(string correoEntrada, string codigo)
+    public async Task<string> VerificarCodigoAsync(
+        string correoEntrada,
+        string codigo)
     {
-        if (!ValidadorCorreoInstitucional.EsValido(correoEntrada, out var correo))
-            throw new ReglaNegocioException(MensajeCodigoInvalido);
+        if (!ValidadorCorreoInstitucional.EsValido(
+            correoEntrada,
+            out var correo))
+        {
+            throw new ReglaNegocioException(
+                MensajeCodigoInvalido);
+        }
 
         var ahora = _reloj.GetUtcNow();
 
         var registros = await _codigos.BuscarAsync(
-            c => c.Correo == correo && !c.Usado && !c.Verificado);
+            c => c.Correo == correo &&
+                 !c.Usado &&
+                 !c.Verificado);
 
         var registro = registros
             .Where(c => c.Expira > ahora)
@@ -104,7 +146,8 @@ public class AutenticacionServicio
             .FirstOrDefault();
 
         if (registro is null)
-            throw new ReglaNegocioException(MensajeCodigoInvalido);
+            throw new ReglaNegocioException(
+                MensajeCodigoInvalido);
 
         registro.Intentos++;
 
@@ -112,7 +155,9 @@ public class AutenticacionServicio
         {
             registro.Usado = true;
             await _codigos.ActualizarAsync(registro);
-            throw new ReglaNegocioException("Demasiados intentos. Solicita un nuevo código.");
+
+            throw new ReglaNegocioException(
+                "Demasiados intentos. Solicita un nuevo código.");
         }
 
         if (!SonIguales(
@@ -120,31 +165,42 @@ public class AutenticacionServicio
             HashCodigo(correo, (codigo ?? string.Empty).Trim())))
         {
             await _codigos.ActualizarAsync(registro);
-            throw new ReglaNegocioException(MensajeCodigoInvalido);
+            throw new ReglaNegocioException(
+                MensajeCodigoInvalido);
         }
 
-        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var token = Convert.ToHexString(
+            RandomNumberGenerator.GetBytes(32));
 
         registro.Verificado = true;
         registro.HashTokenRegistro = Sha256Hex(token);
-        registro.Expira = ahora.AddMinutes(MinutosVigenciaCodigo);
+        registro.Expira = ahora.AddMinutes(
+            MinutosVigenciaCodigo);
 
         await _codigos.ActualizarAsync(registro);
 
         return token;
     }
 
-    public async Task CrearContrasenaAsync(CrearContrasenaSolicitud solicitud)
+    public async Task CrearContrasenaAsync(
+        CrearContrasenaSolicitud solicitud)
     {
         ValidarContrasena(solicitud.Contrasena);
 
-        if (!ValidadorCorreoInstitucional.EsValido(solicitud.Correo, out var correo))
-            throw new ReglaNegocioException("La verificación venció. Solicita un nuevo código.");
+        if (!ValidadorCorreoInstitucional.EsValido(
+            solicitud.Correo,
+            out var correo))
+        {
+            throw new ReglaNegocioException(
+                "La verificación venció. Solicita un nuevo código.");
+        }
 
         var ahora = _reloj.GetUtcNow();
 
         var registros = await _codigos.BuscarAsync(
-            c => c.Correo == correo && c.Verificado && !c.Usado);
+            c => c.Correo == correo &&
+                 c.Verificado &&
+                 !c.Usado);
 
         var registro = registros
             .Where(c => c.Expira > ahora)
@@ -161,43 +217,85 @@ public class AutenticacionServicio
                 "La verificación venció. Solicita un nuevo código.");
         }
 
-        var usuario = (await _usuarios.BuscarAsync(u => u.Correo == correo))
-            .FirstOrDefault();
+        var usuario = (await _usuarios.BuscarAsync(
+            u => u.Correo == correo)).FirstOrDefault();
 
         if (usuario is null)
         {
-            //Registro de un alumno nuevo: boleta
+            // Una cuenta nueva creada desde el registro público
+            // siempre tendrá el rol Alumno.
             var boleta = solicitud.Boleta?.Trim();
-                if (string.IsNullOrWhiteSpace(boleta))
-                throw new ReglaNegocioException("Debes ingresar tu numero de boleta.");
 
-                if (boleta.Length > 10)
-                    throw new ReglaNegocioException("El numero de boleta no puede superar los 10 caracteres.");
-            // Registro de un alumno nuevo: requiere nombre completo.
-            var nombreCompleto = solicitud.NombreCompleto?.Trim();
-            if (string.IsNullOrWhiteSpace(nombreCompleto))
-                throw new ReglaNegocioException("Debes ingresar tu nombre completo.");
+            if (string.IsNullOrWhiteSpace(boleta))
+            {
+                throw new ReglaNegocioException(
+                    "Debes ingresar tu número de boleta.");
+            }
+
+            if (boleta.Length != 10 ||
+                boleta.Any(c => c < '0' || c > '9'))
+            {
+                throw new ReglaNegocioException(
+                    "La boleta debe contener exactamente 10 números.");
+            }
+
+            // Evita registrar una boleta que ya pertenece a otra cuenta.
+            var boletaExistente = (await _usuarios.BuscarAsync(
+                u => u.Boleta == boleta)).FirstOrDefault();
+
+            if (boletaExistente is not null)
+            {
+                throw new ReglaNegocioException(
+                    "Ya existe una cuenta registrada con esa boleta.");
+            }
+
+            var nombres = ValidarNombre(
+                solicitud.Nombres,
+                "Los nombres");
+
+            var primerApellido = ValidarNombre(
+                solicitud.PrimerApellido,
+                "El primer apellido");
+
+            var segundoApellido = ValidarNombre(
+                solicitud.SegundoApellido,
+                "El segundo apellido");
+
+            var nombreCompleto =
+                $"{nombres} {primerApellido} {segundoApellido}";
 
             if (nombreCompleto.Length > 120)
+            {
                 throw new ReglaNegocioException(
                     "El nombre completo no puede superar los 120 caracteres.");
+            }
 
             await _usuarios.AgregarAsync(new Usuario
             {
                 Correo = correo,
+                Nombres = nombres,
+                PrimerApellido = primerApellido,
+                SegundoApellido = segundoApellido,
                 NombreCompleto = nombreCompleto,
                 Boleta = boleta,
                 Rol = Rol.Alumno,
-                HashContrasena = _hasheador.Hashear(solicitud.Contrasena)
+                HashContrasena = _hasheador.Hashear(
+                    solicitud.Contrasena)
             });
         }
         else
         {
-            // Al restablecer contraseña, se conserva el nombre existente.
+            // Las cuentas creadas por administración conservan
+            // sus nombres, apellidos, boleta y rol.
             if (!usuario.Activo)
-                throw new AccesoDenegadoException("La cuenta está desactivada.");
+            {
+                throw new AccesoDenegadoException(
+                    "La cuenta está desactivada.");
+            }
 
-            usuario.HashContrasena = _hasheador.Hashear(solicitud.Contrasena);
+            usuario.HashContrasena = _hasheador.Hashear(
+                solicitud.Contrasena);
+
             usuario.IntentosFallidos = 0;
             usuario.BloqueadoHasta = null;
 
@@ -208,24 +306,36 @@ public class AutenticacionServicio
         await _codigos.ActualizarAsync(registro);
     }
 
-    public async Task<LoginRespuesta> LoginAsync(LoginSolicitud solicitud)
+    public async Task<LoginRespuesta> LoginAsync(
+        LoginSolicitud solicitud)
     {
-        const string mensaje = "Correo o contraseña incorrectos.";
+        const string mensaje =
+            "Correo o contraseña incorrectos.";
 
-        if (!ValidadorCorreoInstitucional.EsValido(solicitud.Correo, out var correo))
+        if (!ValidadorCorreoInstitucional.EsValido(
+            solicitud.Correo,
+            out var correo))
+        {
             throw new NoAutenticadoException(mensaje);
+        }
 
-        var usuario = (await _usuarios.BuscarAsync(u => u.Correo == correo))
-            .FirstOrDefault();
+        var usuario = (await _usuarios.BuscarAsync(
+            u => u.Correo == correo)).FirstOrDefault();
 
-        if (usuario is null || !usuario.Activo || !usuario.TieneContrasena)
+        if (usuario is null ||
+            !usuario.Activo ||
+            !usuario.TieneContrasena)
+        {
             throw new NoAutenticadoException(mensaje);
+        }
 
         var ahora = _reloj.GetUtcNow();
 
         if (usuario.BloqueadoHasta > ahora)
+        {
             throw new NoAutenticadoException(
                 "Cuenta bloqueada temporalmente por intentos fallidos. Intenta más tarde.");
+        }
 
         if (!_hasheador.Verificar(
             solicitud.Contrasena ?? string.Empty,
@@ -235,11 +345,14 @@ public class AutenticacionServicio
 
             if (usuario.IntentosFallidos >= MaxIntentosLogin)
             {
-                usuario.BloqueadoHasta = ahora.AddMinutes(MinutosBloqueo);
+                usuario.BloqueadoHasta = ahora.AddMinutes(
+                    MinutosBloqueo);
+
                 usuario.IntentosFallidos = 0;
             }
 
             await _usuarios.ActualizarAsync(usuario);
+
             throw new NoAutenticadoException(mensaje);
         }
 
@@ -256,6 +369,27 @@ public class AutenticacionServicio
             usuario.Rol.ToString());
     }
 
+    private static string ValidarNombre(
+        string? valor,
+        string nombreCampo)
+    {
+        var normalizado = (valor ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(normalizado))
+        {
+            throw new ReglaNegocioException(
+                $"{nombreCampo} son obligatorios.");
+        }
+
+        if (normalizado.Length > 120)
+        {
+            throw new ReglaNegocioException(
+                $"{nombreCampo} no pueden superar 120 caracteres.");
+        }
+
+        return normalizado;
+    }
+
     private static void ValidarContrasena(string? contrasena)
     {
         var c = contrasena ?? string.Empty;
@@ -270,12 +404,15 @@ public class AutenticacionServicio
         }
     }
 
-    private static string HashCodigo(string correo, string codigo) =>
+    private static string HashCodigo(
+        string correo,
+        string codigo) =>
         Sha256Hex($"{correo}:{codigo}");
 
     private static string Sha256Hex(string texto) =>
         Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(texto)));
+            SHA256.HashData(
+                Encoding.UTF8.GetBytes(texto)));
 
     private static bool SonIguales(string a, string b) =>
         CryptographicOperations.FixedTimeEquals(

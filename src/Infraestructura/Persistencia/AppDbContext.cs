@@ -24,6 +24,14 @@ public class AppDbContext : DbContext
         modelo.Entity<Usuario>();
         modelo.Entity<CodigoVerificacion>();
 
+        // Una boleta no puede pertenecer a dos cuentas.
+        // Se permiten NULL y cadenas vacías para registros antiguos.
+        modelo.Entity<Usuario>()
+            .HasIndex(u => u.Boleta)
+            .IsUnique()
+            .HasDatabaseName("ux_usuario_boleta_unica")
+            .HasFilter("boleta IS NOT NULL AND btrim(boleta) <> ''");
+
         modelo.Entity<Actividad>();
         modelo.Entity<ActividadHorario>();
 
