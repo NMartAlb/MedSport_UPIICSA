@@ -1,0 +1,12 @@
+
+# Sobrescribe únicamente la configuración SMTP para utilizar Brevo.
+
+services:
+  api:
+    environment:
+      Correo__Host: ${CORREO_HOST:-smtp-relay.brevo.com}
+      Correo__Puerto: ${CORREO_PUERTO:-587}
+      Correo__UsarSsl: ${CORREO_USAR_SSL:-true}
+      Correo__Usuario: ${CORREO_USUARIO:?Define CORREO_USUARIO en .env}
+      Correo__Contrasena: ${CORREO_CONTRASENA:?Define CORREO_CONTRASENA en .env}
+      Correo__Remitente: ${CORREO_REMITENTE:?Define CORREO_REMITENTE en .env}

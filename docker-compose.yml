@@ -1,6 +1,6 @@
 
 # Levanta todo junto: docker compose up --build
-# Antes, copia .env.example a .env y configura los secretos.
+# Configuración predeterminada: Mailpit para correos de prueba.
 
 services:
   mailpit:
@@ -21,13 +21,13 @@ services:
 
       ConnectionStrings__ServiciosEstudiantiles: "Host=db;Port=5432;Database=servicios_estudiantiles;Username=app_servicios;Password=${DB_PASSWORD:?Define DB_PASSWORD en el archivo .env}"
 
-      # Configuración SMTP: Brevo
-      Correo__Host: ${CORREO_HOST:-smtp-relay.brevo.com}
-      Correo__Puerto: ${CORREO_PUERTO:-587}
-      Correo__UsarSsl: ${CORREO_USAR_SSL:-true}
-      Correo__Usuario: ${CORREO_USUARIO:?Define CORREO_USUARIO en el archivo .env}
-      Correo__Contrasena: ${CORREO_CONTRASENA:?Define CORREO_CONTRASENA en el archivo .env}
-      Correo__Remitente: ${CORREO_REMITENTE:?Define CORREO_REMITENTE en el archivo .env}
+      # SMTP predeterminado: Mailpit
+      Correo__Host: mailpit
+      Correo__Puerto: "1025"
+      Correo__UsarSsl: "false"
+      Correo__Usuario: ""
+      Correo__Contrasena: ""
+      Correo__Remitente: "MedSport <no-reply@medsport.local>"
 
       ConfiarEnProxy: "true"
 
