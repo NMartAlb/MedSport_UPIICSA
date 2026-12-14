@@ -66,8 +66,15 @@ export function enlazarCargas(raiz, contexto, referenciaId, alTerminar) {
 }
 
 // ---------- Revisión de documentos (coach y personal médico) ----------
-export async function panelRevision(titulo) {
-  const pendientes = await api.get("/api/documentos/pendientes");
+
+export async function panelRevision(titulo, contexto = null) {
+  const ruta = contexto
+    ? `/api/documentos/pendientes?contexto=${encodeURIComponent(contexto)}`
+    : "/api/documentos/pendientes";
+
+  const pendientes = await api.get(ruta);
+  const esAfiliacion = contexto === "AfiliacionMedica";
+
   const filas = pendientes.map((d) => `<tr data-id="${d.id}">
       <td>${esc(d.alumnoNombre)}<br><small>${esc(d.alumnoCorreo)}</small></td>
       <td>${esc(d.tipoDocumento)}</td>
@@ -75,44 +82,76 @@ export async function panelRevision(titulo) {
       <td>${insignia(d.estado)}<br><small>${fecha(d.fechaCarga)}</small></td>
       <td><div class="acciones">
         <button type="button" class="secundario" data-accion="ver">Ver archivo</button>
-        <input type="text" class="motivo-rechazo" maxlength="300" placeholder="Motivo si rechazas">
+        <input type="text" class="motivo-rechazo" maxlength="300"
+          placeholder="${esAfiliacion ? "Motivo de observación" : "Motivo si rechazas"}">
         <button type="button" data-accion="aprobar">Aprobar</button>
-        <button type="button" class="peligro" data-accion="rechazar">Rechazar</button>
+        <button type="button" class="peligro" data-accion="rechazar">
+          ${esAfiliacion ? "Observar" : "Rechazar"}
+        </button>
       </div></td>
     </tr>`);
 
   mostrar(`<h2>${esc(titulo)}</h2>` + (filas.length
-    ? `<div class="tabla-envoltura"><table><thead><tr><th>Alumno</th><th>Documento</th><th>Trámite</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${filas.join("")}</tbody></table></div>`
+    ? `<div class="tabla-envoltura"><table>
+        <thead><tr>
+          <th>Alumno</th><th>Documento</th><th>Trámite</th>
+          <th>Estado</th><th>Acciones</th>
+        </tr></thead>
+        <tbody>${filas.join("")}</tbody>
+      </table></div>`
     : `<p class="vacio">No hay documentos pendientes de revisión.</p>`));
 
   const cuerpo = $("#contenido tbody");
   if (!cuerpo) return;
+
   cuerpo.addEventListener("click", async (e) => {
     const boton = e.target.closest("button[data-accion]");
     if (!boton) return;
+
     const fila = boton.closest("tr");
     const id = Number(fila.dataset.id);
     const accion = boton.dataset.accion;
 
     if (accion === "ver") {
-      const archivo = await intentar(() => api.archivo(`/api/documentos/${id}/archivo`));
+      const archivo = await intentar(
+        () => api.archivo(`/api/documentos/${id}/archivo`)
+      );
       if (archivo) abrirArchivo(archivo);
       return;
     }
 
     const motivo = $(".motivo-rechazo", fila).value.trim();
+
     if (accion === "rechazar" && motivo.length < 5) {
-      aviso("Escribe el motivo del rechazo (mínimo 5 caracteres).", "error");
+      aviso(
+        esAfiliacion
+          ? "Escribe el motivo de la observación (mínimo 5 caracteres)."
+          : "Escribe el motivo del rechazo (mínimo 5 caracteres).",
+        "error"
+      );
       return;
     }
+
     let listo = false;
+
     await intentar(async () => {
-      await api.post(`/api/documentos/${id}/revision`, { aprobar: accion === "aprobar", motivo });
+      await api.post(`/api/documentos/${id}/revision`, {
+        aprobar: accion === "aprobar",
+        motivo
+      });
       listo = true;
     });
+
     if (listo) {
-      aviso(accion === "aprobar" ? "Documento aprobado." : "Documento rechazado.");
-      await panelRevision(titulo);
+      aviso(
+        accion === "aprobar"
+          ? "Documento aprobado."
+          : esAfiliacion
+            ? "Documento observado."
+            : "Documento rechazado."
+      );
+
+      await panelRevision(titulo, contexto);
     }
   });
 }

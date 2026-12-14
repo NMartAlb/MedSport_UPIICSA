@@ -14,8 +14,8 @@ INSERT INTO tipo_documento (nombre, descripcion, contexto) VALUES
     ('Horario de clases (SAES)', 'Comprobante de horario vigente descargado del SAES.', 'Actividad'),
     ('Vigencia de derechos IMSS', 'Constancia de vigencia de derechos vigente.', 'Actividad'),
     ('Certificado médico vigente', 'Certificado médico vigente. El original se presenta para cotejo en el Gimnasio UPIICSA.', 'Actividad'),
-    ('Certificado médico', 'Certificado médico para el nuevo ingreso al servicio médico.', 'NuevoIngresoMedico');
-
+    ('Certificado médico', 'Certificado médico para el nuevo ingreso al servicio médico.', 'NuevoIngresoMedico'),
+    ('Constancia de vigencia de derechos IMSS', 'Constancia vigente de vigencia de derechos del IMSS para el expediente de afiliación médica.', 'AfiliacionMedica');
 -- cupo_maximo = 30 es provisional: el cartel no lo indica.
 -- El administrador lo ajusta por actividad.
 -- El coach de prueba se asigna a dos actividades para facilitar las pruebas.

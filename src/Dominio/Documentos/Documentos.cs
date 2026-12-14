@@ -3,7 +3,12 @@ using ServiciosEstudiantiles.Dominio.Comun;
 namespace ServiciosEstudiantiles.Dominio.Documentos;
 
 /// A qué trámite pertenece un documento.
-public enum ContextoTramite { Actividad = 1, NuevoIngresoMedico = 2 }
+public enum ContextoTramite
+{
+    Actividad = 1,
+    NuevoIngresoMedico = 2,
+    AfiliacionMedica = 3
+}
 
 public enum EstadoDocumento { Recibido = 1, EnRevision = 2, Aprobado = 3, Rechazado = 4 }
 

@@ -1,7 +1,22 @@
-
 import { api } from "../api.js";
-import { $, $$, esc, mostrar, aviso, fecha, intentar, insignia } from "../ui.js";
-import { requisitosHtml, enlazarCargas, vistaCampanas, vistaNotificaciones } from "./comun.js";
+import { obtenerSesion } from "../sesion.js";
+import {
+  $,
+  $$,
+  esc,
+  mostrar,
+  aviso,
+  fecha,
+  intentar,
+  insignia
+} from "../ui.js";
+import {
+  requisitosHtml,
+  enlazarCargas,
+  abrirArchivo,
+  vistaCampanas,
+  vistaNotificaciones
+} from "./comun.js";
 
 // ---------- Horarios estructurados: solo lectura ----------
 
@@ -120,7 +135,7 @@ async function actividades() {
     if (inscritas.has(a.id)) {
       boton = insignia("Completado").replace("Completado", "Inscrito");
     } else if (yaTieneActividad) {
-      boton = '<span class="vacio">Limite de actividades alcanzado</span>';
+      boton = '<span class="vacio">Límite de actividades alcanzado</span>';
     } else if (a.cupoDisponible === 0) {
       boton = '<span class="vacio">Sin cupo</span>';
     } else {
@@ -212,7 +227,7 @@ async function misTramites() {
 
     enlazarCargas(articulo, "Actividad", id, misTramites);
 
-    $("[data-cancelar]", articulo).addEventListener("click", async () => {
+    $("[data-cancelar]", articulo)?.addEventListener("click", async () => {
       if (!confirm("¿Seguro que quieres cancelar esta inscripción?")) return;
 
       let listo = false;
@@ -301,12 +316,39 @@ function tarjetaUrgencia(u) {
   `;
 }
 
+// ---------- Afiliación médica del alumno ----------
+
 async function servicioMedico() {
-  const [tramite, valoraciones, urgencias] = await Promise.all([
+  const sesion = obtenerSesion();
+  const alumnoId = Number(sesion?.usuarioId);
+
+  if (!Number.isInteger(alumnoId) || alumnoId <= 0) {
+    aviso("No se pudo identificar tu sesión. Inicia sesión nuevamente.", "error");
+    return;
+  }
+
+  const [
+    tramite,
+    valoraciones,
+    urgencias,
+    afiliacion,
+    documentos
+  ] = await Promise.all([
     api.get("/api/servicio-medico/nuevo-ingreso"),
     api.get("/api/servicio-medico/valoraciones/mias"),
     api.get("/api/servicio-medico/urgencias/mias"),
+    api.get("/api/alumnos/mi-afiliacion-medica"),
+    api.get("/api/documentos/mi-afiliacion-medica")
   ]);
+
+  const esImss =
+    String(afiliacion.institucion ?? "").trim().toLowerCase() === "imss";
+
+  const tipos = esImss
+    ? await api.get("/api/documentos/tipos?contexto=AfiliacionMedica")
+    : [];
+
+  // ---------- Nuevo ingreso ----------
 
   const bloqueTramite = tramite
     ? `<article class="tarjeta" id="tramite" data-id="${tramite.id}">
@@ -320,6 +362,194 @@ async function servicioMedico() {
          <button type="button" id="iniciar-tramite">Iniciar trámite</button>
        </article>`;
 
+  // ---------- Datos de afiliación ----------
+
+  const bloqueNss = afiliacion.tieneNss
+    ? `<p>
+         <strong>Número de afiliación registrado:</strong>
+         ${esc(afiliacion.nssEnmascarado || "Registrado")}
+       </p>
+       <p class="vacio">
+         Por seguridad, el número completo no se muestra.
+         Deja el campo vacío si deseas conservarlo.
+       </p>`
+    : `<p class="vacio">
+         Todavía no tienes un número de afiliación registrado.
+       </p>`;
+
+  const bloqueEliminarNss = afiliacion.tieneNss
+    ? `<label>
+         <input type="checkbox" name="limpiarNss">
+         Eliminar el número de afiliación guardado
+       </label>`
+    : "";
+
+  // ---------- Historial de documentos ----------
+
+  const bloqueDocumentos = documentos.length
+    ? documentos.map((d) => `
+        <article class="tarjeta documento-afiliacion">
+          <h4>${esc(d.tipoDocumento)}</h4>
+          <p>${esc(d.nombreOriginal)}</p>
+          <p>
+            Estado: ${insignia(d.estado)}
+            <br>
+            <small>Cargado: ${fecha(d.fechaCarga)}</small>
+            ${d.fechaRevision
+              ? `<br><small>Revisado: ${fecha(d.fechaRevision)}</small>`
+              : ""}
+          </p>
+          ${d.motivoRechazo
+            ? `<p><strong>Observaciones:</strong> ${esc(d.motivoRechazo)}</p>`
+            : ""}
+          <button
+            type="button"
+            class="secundario"
+            data-archivo="${d.id}">
+            Consultar documento
+          </button>
+        </article>
+      `).join("")
+    : `<p class="vacio">
+         Aún no has cargado una constancia de afiliación médica.
+       </p>`;
+
+  // ---------- Tipos de documentos IMSS ----------
+
+  const opcionesTipos = tipos.length
+    ? tipos.map((t) => `
+        <option value="${t.id}">${esc(t.nombre)}</option>
+      `).join("")
+    : "";
+
+  const bloqueCargaImss = esImss
+    ? `<article class="tarjeta">
+         <h3>Constancia de vigencia de derechos IMSS</h3>
+         <p>
+           Carga tu constancia vigente para que el personal médico
+           pueda revisarla.
+         </p>
+         ${tipos.length
+           ? `<form id="form-carga-afiliacion">
+                <label>Tipo de documento
+                  <select name="tipoDocumentoId" required>
+                    <option value="">Selecciona</option>
+                    ${opcionesTipos}
+                  </select>
+                </label>
+                <label>Archivo PDF o imagen
+                  <input
+                    type="file"
+                    name="archivo"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    required>
+                </label>
+                <p class="vacio">Tamaño máximo: 5 MB.</p>
+                <button type="submit">Enviar constancia</button>
+              </form>`
+           : `<p class="vacio">
+                No hay tipos de documento configurados para afiliación médica.
+              </p>`}
+       </article>`
+    : `<article class="tarjeta">
+         <h3>Constancia de vigencia de derechos</h3>
+         <p>
+           La carga de la constancia IMSS estará disponible cuando
+           registres IMSS como institución de afiliación.
+         </p>
+       </article>`;
+
+  const bloqueAfiliacion = `
+    <article class="tarjeta">
+      <h3>Mi afiliación médica</h3>
+
+      ${!afiliacion.completo
+        ? `<p class="aviso">
+             Completa tus datos de afiliación y contacto de emergencia.
+             Esto no impide que utilices el resto del sistema.
+           </p>`
+        : `<p>Datos de afiliación registrados.</p>`}
+
+      <form id="form-afiliacion">
+        <label>Institución de afiliación
+          <input
+            type="text"
+            name="institucion"
+            maxlength="100"
+            required
+            value="${esc(afiliacion.institucion || "")}"
+            placeholder="IMSS, ISSSTE u otra institución">
+        </label>
+
+        ${bloqueNss}
+
+        <label>Número de afiliación o NSS
+          <input
+            type="text"
+            name="nss"
+            maxlength="40"
+            autocomplete="off"
+            inputmode="numeric"
+            placeholder="Deja vacío para conservar el registrado">
+        </label>
+
+        ${bloqueEliminarNss}
+
+        <label>UMF o unidad médica
+          <input
+            type="text"
+            name="umf"
+            maxlength="100"
+            value="${esc(afiliacion.umf || "")}">
+        </label>
+
+        <h4>Contacto de emergencia</h4>
+
+        <label>Nombre completo
+          <input
+            type="text"
+            name="contactoEmergenciaNombre"
+            maxlength="160"
+            value="${esc(afiliacion.contactoEmergenciaNombre || "")}">
+        </label>
+
+        <label>Parentesco
+          <input
+            type="text"
+            name="contactoEmergenciaParentesco"
+            maxlength="60"
+            value="${esc(afiliacion.contactoEmergenciaParentesco || "")}">
+        </label>
+
+        <label>Teléfono
+          <input
+            type="tel"
+            name="contactoEmergenciaTelefono"
+            maxlength="20"
+            inputmode="tel"
+            value="${esc(afiliacion.contactoEmergenciaTelefono || "")}">
+        </label>
+
+        <button type="submit">Guardar afiliación médica</button>
+      </form>
+
+      ${afiliacion.fechaActualizacion
+        ? `<p class="vacio">
+             Última actualización: ${fecha(afiliacion.fechaActualizacion)}
+           </p>`
+        : ""}
+    </article>
+
+    ${bloqueCargaImss}
+
+    <h3>Mis documentos de afiliación</h3>
+    <div id="documentos-afiliacion">
+      ${bloqueDocumentos}
+    </div>
+  `;
+
+  // ---------- Valoraciones y urgencias ----------
+
   const bloqueValoraciones = valoraciones.length
     ? valoraciones.map(tarjetaValoracion).join("")
     : '<p class="vacio">Aún no tienes una valoración médica registrada.</p>';
@@ -328,7 +558,11 @@ async function servicioMedico() {
     ? urgencias.map(tarjetaUrgencia).join("")
     : '<p class="vacio">No tienes atenciones de urgencia registradas.</p>';
 
-  mostrar(`<h2>Servicio médico</h2>
+  mostrar(`
+    <h2>Servicio médico</h2>
+
+    ${bloqueAfiliacion}
+
     ${bloqueTramite}
 
     <h2>Mi valoración médica</h2>
@@ -341,7 +575,103 @@ async function servicioMedico() {
     <p class="vacio">
       Aquí aparecen las atenciones de urgencia asociadas a tu expediente.
     </p>
-    ${bloqueUrgencias}`);
+    ${bloqueUrgencias}
+  `);
+
+  // ---------- Guardar afiliación ----------
+
+  $("#form-afiliacion").addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    const formulario = e.currentTarget;
+    const datos = new FormData(formulario);
+
+    const nssCapturado = String(datos.get("nss") || "").trim();
+    const eliminarNss = datos.get("limpiarNss") === "on";
+
+    const solicitud = {
+      institucion: String(datos.get("institucion") || "").trim(),
+      nss: eliminarNss
+        ? ""
+        : nssCapturado || null,
+      umf: String(datos.get("umf") || "").trim(),
+      contactoEmergenciaNombre:
+        String(datos.get("contactoEmergenciaNombre") || "").trim(),
+      contactoEmergenciaParentesco:
+        String(datos.get("contactoEmergenciaParentesco") || "").trim(),
+      contactoEmergenciaTelefono:
+        String(datos.get("contactoEmergenciaTelefono") || "").trim()
+    };
+
+    let guardado = false;
+
+    await intentar(async () => {
+      await api.put("/api/alumnos/mi-afiliacion-medica", solicitud);
+      guardado = true;
+    });
+
+    if (guardado) {
+      aviso("Datos de afiliación guardados.");
+      await servicioMedico();
+    }
+  });
+
+  // ---------- Cargar constancia IMSS ----------
+
+  $("#form-carga-afiliacion")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    const formulario = e.currentTarget;
+    const archivo = formulario.elements.archivo.files[0];
+    const tipoDocumentoId = formulario.elements.tipoDocumentoId.value;
+
+    if (!archivo || !tipoDocumentoId) {
+      aviso("Selecciona el tipo de documento y el archivo.", "error");
+      return;
+    }
+
+    if (archivo.size > 5 * 1024 * 1024) {
+      aviso("El archivo supera el límite de 5 MB.", "error");
+      return;
+    }
+
+    const datos = new FormData();
+    datos.append("contexto", "AfiliacionMedica");
+    datos.append("referenciaId", String(alumnoId));
+    datos.append("tipoDocumentoId", tipoDocumentoId);
+    datos.append("archivo", archivo);
+
+    let subido = false;
+
+    await intentar(async () => {
+      await api.post("/api/documentos", datos);
+      subido = true;
+    });
+
+    if (subido) {
+      aviso("Constancia enviada para revisión.");
+      await servicioMedico();
+    }
+  });
+
+  // ---------- Consultar documentos ----------
+
+  $("#documentos-afiliacion")?.addEventListener("click", async (e) => {
+    const boton = e.target.closest("button[data-archivo]");
+    if (!boton) return;
+
+    const id = Number(boton.dataset.archivo);
+
+    const archivo = await intentar(
+      () => api.archivo(`/api/documentos/${id}/archivo`)
+    );
+
+    if (archivo) {
+      abrirArchivo(archivo);
+    }
+  });
+
+  // ---------- Iniciar nuevo ingreso ----------
 
   $("#iniciar-tramite")?.addEventListener("click", async () => {
     let listo = false;
@@ -373,5 +703,3 @@ export const secciones = [
   { id: "campanas", titulo: "Campañas", mostrar: vistaCampanas },
   { id: "notificaciones", titulo: "Notificaciones", mostrar: vistaNotificaciones },
 ];
-
-

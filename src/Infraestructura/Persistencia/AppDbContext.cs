@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using ServiciosEstudiantiles.Dominio.Actividades;
 using ServiciosEstudiantiles.Dominio.Asistencias;
@@ -25,7 +25,7 @@ public class AppDbContext : DbContext
         modelo.Entity<CodigoVerificacion>();
 
         // Una boleta no puede pertenecer a dos cuentas.
-        // Se permiten NULL y cadenas vacías para registros antiguos.
+        // Se permiten NULL y cadenas vacÃ­as para registros antiguos.
         modelo.Entity<Usuario>()
             .HasIndex(u => u.Boleta)
             .IsUnique()
@@ -41,6 +41,48 @@ public class AppDbContext : DbContext
         modelo.Entity<Notificacion>();
         modelo.Entity<Asistencia>();
         modelo.Entity<TramiteNuevoIngreso>();
+        modelo.Entity<AfiliacionMedicaAlumno>();
+        // Cada alumno puede tener un solo registro de afiliaciÃ³n mÃ©dica.
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .HasOne<Usuario>()
+            .WithMany()
+            .HasForeignKey(a => a.AlumnoId)
+            .OnDelete(DeleteBehavior.Cascade);
+        
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .HasIndex(a => a.AlumnoId)
+            .IsUnique()
+            .HasDatabaseName("ux_afiliacion_medica_alumno_id");
+
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .Property(a => a.Institucion)
+            .HasMaxLength(100)
+            .IsRequired();
+
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .Property(a => a.NssCifrado)
+            .HasMaxLength(128);
+
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .Property(a => a.Umf)
+            .HasMaxLength(100);
+
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .Property(a => a.ContactoEmergenciaNombre)
+            .HasMaxLength(160);
+
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .Property(a => a.ContactoEmergenciaParentesco)
+            .HasMaxLength(60);
+
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .Property(a => a.ContactoEmergenciaTelefono)
+            .HasMaxLength(20);
+
+        modelo.Entity<AfiliacionMedicaAlumno>()
+            .Property(a => a.FechaActualizacion)
+            .IsRequired();
+            
         modelo.Entity<Valoracion>();
         modelo.Entity<ExpedienteClinico>();
         modelo.Entity<Consulta>();
@@ -72,7 +114,7 @@ public class AppDbContext : DbContext
             .Property(u => u.Triage)
             .HasConversion<string>();
 
-        // Relación entre actividad y deporte.
+        // RelaciÃ³n entre actividad y deporte.
         modelo.Entity<Actividad>()
             .HasOne<Deporte>()
             .WithMany()
@@ -87,7 +129,7 @@ public class AppDbContext : DbContext
             .HasForeignKey(h => h.ActividadId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Configuración de los bloques de horario.
+        // ConfiguraciÃ³n de los bloques de horario.
         modelo.Entity<ActividadHorario>()
             .Property(h => h.Dia)
             .HasMaxLength(10)
@@ -104,14 +146,14 @@ public class AppDbContext : DbContext
                 h.Dia
             });
 
-        // Relación entre coach y usuario.
+        // RelaciÃ³n entre coach y usuario.
         modelo.Entity<CoachDeporte>()
             .HasOne<Usuario>()
             .WithMany()
             .HasForeignKey(cd => cd.CoachId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // Relación entre coach y deporte.
+        // RelaciÃ³n entre coach y deporte.
         modelo.Entity<CoachDeporte>()
             .HasOne<Deporte>()
             .WithMany()
@@ -135,7 +177,7 @@ public class AppDbContext : DbContext
             entrega.HasKey("Id");
         });
 
-        // Convención de nombres snake_case para tablas y columnas.
+        // ConvenciÃ³n de nombres snake_case para tablas y columnas.
         foreach (var entidad in modelo.Model.GetEntityTypes())
         {
             if (!entidad.IsOwned())
