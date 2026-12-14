@@ -10,3 +10,7 @@ public interface IConsultaRepositorio : IRepositorio<Consulta> { }
 public interface IPrimerosAuxiliosRepositorio : IRepositorio<AtencionPrimerosAuxilios> { }
 public interface IUrgenciaRepositorio : IRepositorio<Urgencia> { }
 public interface ICampanaRepositorio : IRepositorio<Campana> { }
+public interface IAfiliacionMedicaAlumnoRepositorio
+    : IRepositorio<AfiliacionMedicaAlumno>
+{
+}

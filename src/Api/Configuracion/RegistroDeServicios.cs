@@ -12,7 +12,6 @@ using ServiciosEstudiantiles.Aplicacion.Notificaciones;
 using ServiciosEstudiantiles.Aplicacion.Reportes;
 using ServiciosEstudiantiles.Aplicacion.ServicioMedico;
 using ServiciosEstudiantiles.Aplicacion.Usuarios;
-
 using ServiciosEstudiantiles.Infraestructura.Actividades;
 using ServiciosEstudiantiles.Infraestructura.Archivos;
 using ServiciosEstudiantiles.Infraestructura.Asistencias;
@@ -43,6 +42,7 @@ public static class RegistroDeServicios
         servicios.AddScoped<AutenticacionServicio>();
         servicios.AddScoped<UsuarioServicio>();
         servicios.AddScoped<PerfilAlumnoServicio>();
+        servicios.AddScoped<AfiliacionMedicaAlumnoServicio>();
         servicios.AddScoped<ActividadServicio>();
         servicios.AddScoped<CoachDeporteServicio>();
         servicios.AddScoped<InscripcionServicio>();
@@ -113,6 +113,8 @@ public static class RegistroDeServicios
 
         servicios.AddSingleton<IAlmacenArchivos, AlmacenArchivosLocal>();
 
+        servicios.AddSingleton<IProtectorDatoSensible, ProtectorDatoSensibleAesGcm>();
+
         return servicios;
     }
 
@@ -139,6 +141,7 @@ public static class RegistroDeServicios
         servicios.AddScoped<INotificacionRepositorio, NotificacionRepositorioPg>();
         servicios.AddScoped<IAsistenciaRepositorio, AsistenciaRepositorioPg>();
         servicios.AddScoped<ITramiteNuevoIngresoRepositorio, TramiteNuevoIngresoRepositorioPg>();
+        servicios.AddScoped<IAfiliacionMedicaAlumnoRepositorio, AfiliacionMedicaAlumnoRepositorioPg>();
         servicios.AddScoped<IValoracionRepositorio, ValoracionRepositorioPg>();
         servicios.AddScoped<IExpedienteRepositorio, ExpedienteRepositorioPg>();
         servicios.AddScoped<IConsultaRepositorio, ConsultaRepositorioPg>();
@@ -170,6 +173,7 @@ public static class RegistroDeServicios
         servicios.AddSingleton<INotificacionRepositorio, NotificacionRepositorioEnMemoria>();
         servicios.AddSingleton<IAsistenciaRepositorio, AsistenciaRepositorioEnMemoria>();
         servicios.AddSingleton<ITramiteNuevoIngresoRepositorio, TramiteNuevoIngresoRepositorioEnMemoria>();
+        servicios.AddSingleton<IAfiliacionMedicaAlumnoRepositorio, AfiliacionMedicaAlumnoRepositorioEnMemoria>();
         servicios.AddSingleton<IValoracionRepositorio, ValoracionRepositorioEnMemoria>();
         servicios.AddSingleton<IExpedienteRepositorio, ExpedienteRepositorioEnMemoria>();
         servicios.AddSingleton<IConsultaRepositorio, ConsultaRepositorioEnMemoria>();

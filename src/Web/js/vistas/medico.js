@@ -1,6 +1,12 @@
 import { api } from "../api.js";
 import { $, esc, mostrar, aviso, fecha, intentar, insignia } from "../ui.js";
-import { panelRevision, panelReportes, selectorAlumno, campanasHtml } from "./comun.js";
+import {
+  panelRevision,
+  panelReportes,
+  selectorAlumno,
+  campanasHtml,
+  abrirArchivo
+} from "./comun.js";
 
 const TIPOS_SANGRE = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
@@ -489,6 +495,95 @@ async function urgencias() {
   });
 }
 
+// ---------- Afiliaciones médicas ----------
+async function afiliacionesMedicas() {
+  mostrar(`<h2>Afiliaciones médicas</h2>
+    <p>Consulta los datos de afiliación y los documentos proporcionados por el alumno.</p>
+    <div class="tarjeta" id="buscador-afiliacion"></div>
+    <div id="detalle-afiliacion"></div>`);
+
+  selectorAlumno($("#buscador-afiliacion"), {
+    alElegir: cargarAfiliacion
+  });
+
+  async function cargarAfiliacion(alumno) {
+    const detalle = $("#detalle-afiliacion");
+    if (!detalle) return;
+
+    detalle.innerHTML = '<p class="vacio">Consultando afiliación médica...</p>';
+
+    await intentar(async () => {
+      const [afiliacion, documentos] = await Promise.all([
+        api.get(`/api/servicio-medico/afiliaciones/${alumno.id}`),
+        api.get(`/api/documentos/afiliacion-medica/${alumno.id}`)
+      ]);
+
+      const historial = documentos.length
+        ? documentos.map((d) => `
+            <article class="tarjeta documento-afiliacion" data-id="${d.id}">
+              <strong>${esc(d.tipoDocumento)}</strong>
+              ${insignia(d.estado)}
+              <p>${esc(d.nombreOriginal)}</p>
+              <p><small>Fecha de carga: ${fecha(d.fechaCarga)}</small></p>
+              ${d.fechaRevision
+                ? `<p><small>Fecha de revisión: ${fecha(d.fechaRevision)}</small></p>`
+                : ""}
+              ${d.motivoRechazo
+                ? `<p class="motivo">Observación: ${esc(d.motivoRechazo)}</p>`
+                : ""}
+              <button type="button" class="secundario" data-archivo="${d.id}">
+                Abrir documento
+              </button>
+            </article>
+          `).join("")
+        : '<p class="vacio">El alumno todavía no ha cargado su constancia de afiliación.</p>';
+
+      detalle.innerHTML = `
+        <article class="tarjeta">
+          <h3>Datos de afiliación</h3>
+          <p><strong>Alumno:</strong> ${esc(alumno.nombre)}</p>
+          <p><strong>Institución:</strong> ${esc(afiliacion.institucion || "Sin dato")}</p>
+          <p><strong>Número de afiliación / NSS:</strong>
+            ${esc(afiliacion.nss || "Sin dato")}
+          </p>
+          <p><strong>UMF:</strong> ${esc(afiliacion.umf || "Sin dato")}</p>
+          <p><strong>Contacto de emergencia:</strong>
+            ${esc(afiliacion.contactoEmergenciaNombre || "Sin dato")}
+          </p>
+          <p><strong>Parentesco:</strong>
+            ${esc(afiliacion.contactoEmergenciaParentesco || "Sin dato")}
+          </p>
+          <p><strong>Teléfono:</strong>
+            ${esc(afiliacion.contactoEmergenciaTelefono || "Sin dato")}
+          </p>
+          <p><small>Última actualización:
+            ${afiliacion.fechaActualizacion
+              ? fecha(afiliacion.fechaActualizacion)
+              : "Sin registro"}
+          </small></p>
+          <p class="vacio">Consulta de solo lectura. Los datos de afiliación son administrados por el alumno.</p>
+        </article>
+
+        <h3>Historial de constancias</h3>
+        ${historial}
+      `;
+    });
+  }
+
+  $("#detalle-afiliacion").addEventListener("click", async (e) => {
+    const boton = e.target.closest("button[data-archivo]");
+    if (!boton) return;
+
+    const id = Number(boton.dataset.archivo);
+
+    const archivo = await intentar(
+      () => api.archivo(`/api/documentos/${id}/archivo`)
+    );
+
+    if (archivo) abrirArchivo(archivo);
+  });
+}
+
 // ---------- Campañas ----------
 async function campanas() {
   const hoy = new Date().toISOString().slice(0, 10);
@@ -534,6 +629,19 @@ export const secciones = [
     id: "documentos",
     titulo: "Documentos de nuevo ingreso",
     mostrar: () => panelRevision("Documentos de nuevo ingreso")
+  },
+  {
+    id: "afiliaciones-documentos",
+    titulo: "Revisión de constancias",
+    mostrar: () => panelRevision(
+      "Revisión de constancias de afiliación",
+      "AfiliacionMedica"
+    )
+  },
+  {
+    id: "afiliaciones",
+    titulo: "Afiliaciones médicas",
+    mostrar: afiliacionesMedicas
   },
   { id: "valoracion", titulo: "Valoración médica", mostrar: valoracion },
   { id: "expediente", titulo: "Expediente", mostrar: expediente },

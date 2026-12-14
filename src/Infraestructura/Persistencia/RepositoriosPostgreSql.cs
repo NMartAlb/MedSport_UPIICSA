@@ -73,6 +73,12 @@ public class TramiteNuevoIngresoRepositorioPg : RepositorioEf<TramiteNuevoIngres
     public TramiteNuevoIngresoRepositorioPg(AppDbContext contexto) : base(contexto) { }
 }
 
+public class AfiliacionMedicaAlumnoRepositorioPg
+    : RepositorioEf<AfiliacionMedicaAlumno>, IAfiliacionMedicaAlumnoRepositorio
+{
+    public AfiliacionMedicaAlumnoRepositorioPg(AppDbContext contexto)
+        : base(contexto) { }
+}
 public class ValoracionRepositorioPg : RepositorioEf<Valoracion>, IValoracionRepositorio
 {
     public ValoracionRepositorioPg(AppDbContext contexto) : base(contexto) { }

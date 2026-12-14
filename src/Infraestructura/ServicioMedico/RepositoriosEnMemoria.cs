@@ -11,3 +11,8 @@ public class ConsultaRepositorioEnMemoria : RepositorioEnMemoria<Consulta>, ICon
 public class PrimerosAuxiliosRepositorioEnMemoria : RepositorioEnMemoria<AtencionPrimerosAuxilios>, IPrimerosAuxiliosRepositorio { }
 public class UrgenciaRepositorioEnMemoria : RepositorioEnMemoria<Urgencia>, IUrgenciaRepositorio { }
 public class CampanaRepositorioEnMemoria : RepositorioEnMemoria<Campana>, ICampanaRepositorio { }
+public class AfiliacionMedicaAlumnoRepositorioEnMemoria
+    : RepositorioEnMemoria<AfiliacionMedicaAlumno>,
+      IAfiliacionMedicaAlumnoRepositorio
+{
+}
