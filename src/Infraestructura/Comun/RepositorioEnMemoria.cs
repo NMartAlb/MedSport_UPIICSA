@@ -4,20 +4,23 @@ using ServiciosEstudiantiles.Dominio.Comun;
 
 namespace ServiciosEstudiantiles.Infraestructura.Comun;
 
-
-/// Repositorio que guarda todo en una lista en memoria (se pierde al reiniciar la API).
-/// Sirve para desarrollar mientras llega PostgreSQL: el compañero de la BD
-/// escribe otra clase que cumpla los mismos contratos y se cambia el registro en el Program.
-
-public abstract class RepositorioEnMemoria<T> : IRepositorio<T> where T : Entidad
+/// <summary>
+/// Repositorio que guarda todo en una lista en memoria.
+/// Los datos se pierden al reiniciar la API.
+/// </summary>
+public abstract class RepositorioEnMemoria<T> : IRepositorio<T>
+    where T : Entidad
 {
     private readonly List<T> _datos = new();
     private readonly object _candado = new();
     private int _siguienteId = 1;
 
-    protected RepositorioEnMemoria(IEnumerable<T>? semilla = null)
+    protected RepositorioEnMemoria(
+        IEnumerable<T>? semilla = null)
     {
-        if (semilla is null) return;
+        if (semilla is null)
+            return;
+
         foreach (var entidad in semilla)
         {
             entidad.Id = _siguienteId++;
@@ -29,7 +32,8 @@ public abstract class RepositorioEnMemoria<T> : IRepositorio<T> where T : Entida
     {
         lock (_candado)
         {
-            return Task.FromResult(_datos.FirstOrDefault(e => e.Id == id));
+            return Task.FromResult(
+                _datos.FirstOrDefault(e => e.Id == id));
         }
     }
 
@@ -37,16 +41,20 @@ public abstract class RepositorioEnMemoria<T> : IRepositorio<T> where T : Entida
     {
         lock (_candado)
         {
-            return Task.FromResult<IReadOnlyList<T>>(_datos.ToList());
+            return Task.FromResult<IReadOnlyList<T>>(
+                _datos.ToList());
         }
     }
 
-    public Task<IReadOnlyList<T>> BuscarAsync(Expression<Func<T, bool>> filtro)
+    public Task<IReadOnlyList<T>> BuscarAsync(
+        Expression<Func<T, bool>> filtro)
     {
         var funcion = filtro.Compile();
+
         lock (_candado)
         {
-            return Task.FromResult<IReadOnlyList<T>>(_datos.Where(funcion).ToList());
+            return Task.FromResult<IReadOnlyList<T>>(
+                _datos.Where(funcion).ToList());
         }
     }
 
@@ -57,6 +65,7 @@ public abstract class RepositorioEnMemoria<T> : IRepositorio<T> where T : Entida
             entidad.Id = _siguienteId++;
             _datos.Add(entidad);
         }
+
         return Task.FromResult(entidad);
     }
 
@@ -64,9 +73,18 @@ public abstract class RepositorioEnMemoria<T> : IRepositorio<T> where T : Entida
     {
         lock (_candado)
         {
-            var indice = _datos.FindIndex(e => e.Id == entidad.Id);
-            if (indice >= 0) _datos[indice] = entidad;
+            var indice = _datos.FindIndex(
+                e => e.Id == entidad.Id);
+
+            if (indice < 0)
+            {
+                throw new InvalidOperationException(
+                    $"No existe un registro con Id {entidad.Id}.");
+            }
+
+            _datos[indice] = entidad;
         }
+
         return Task.CompletedTask;
     }
 }

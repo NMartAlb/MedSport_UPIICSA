@@ -19,7 +19,8 @@ public record PrimerosAuxiliosDto(
     string Lugar,
     string Motivo,
     string AtencionBrindada,
-    int? AlumnoId
+    int? AlumnoId,
+    string Medico
 );
 
 public record RegistrarUrgenciaSolicitud(
@@ -35,10 +36,12 @@ public record UrgenciaDto(
     string Triage,
     string DiagnosticoPreliminar,
     string? Derivacion,
-    int? AlumnoId
+    int? AlumnoId,
+    string Medico
 );
 
 /// Bitácora de primeros auxilios y registro de urgencias con triage.
+/// Cada atención conserva el médico responsable que la registró.
 public class AtencionesServicio
 {
     private readonly IPrimerosAuxiliosRepositorio _primerosAuxilios;
@@ -70,7 +73,9 @@ public class AtencionesServicio
         Exigir(solicitud.AtencionBrindada, "La atención brindada", 500);
 
         if (solicitud.AlumnoId.HasValue)
+        {
             await _usuarios.ObtenerAlumnoAsync(solicitud.AlumnoId.Value);
+        }
 
         var atencion = await _primerosAuxilios.AgregarAsync(
             new AtencionPrimerosAuxilios
@@ -93,18 +98,23 @@ public class AtencionesServicio
             );
         }
 
-        return Mapear(atencion);
+        return await MapearAsync(atencion);
     }
 
-    public async Task<IReadOnlyList<PrimerosAuxiliosDto>> ListarPrimerosAuxiliosAsync()
+    public async Task<IReadOnlyList<PrimerosAuxiliosDto>>
+        ListarPrimerosAuxiliosAsync()
     {
         var lista = await _primerosAuxilios.ListarAsync();
+        var resultado = new List<PrimerosAuxiliosDto>();
 
-        return lista
+        foreach (var atencion in lista
             .OrderByDescending(a => a.Fecha)
-            .Take(100)
-            .Select(Mapear)
-            .ToList();
+            .Take(100))
+        {
+            resultado.Add(await MapearAsync(atencion));
+        }
+
+        return resultado;
     }
 
     public async Task<UrgenciaDto> RegistrarUrgenciaAsync(
@@ -112,7 +122,11 @@ public class AtencionesServicio
         RegistrarUrgenciaSolicitud solicitud)
     {
         if (!Enum.IsDefined(solicitud.Triage))
-            throw new ReglaNegocioException("Nivel de triage no válido.");
+        {
+            throw new ReglaNegocioException(
+                "Nivel de triage no válido."
+            );
+        }
 
         Exigir(
             solicitud.DiagnosticoPreliminar,
@@ -121,10 +135,16 @@ public class AtencionesServicio
         );
 
         if ((solicitud.Derivacion?.Length ?? 0) > 200)
-            throw new ReglaNegocioException("La derivación no puede exceder 200 caracteres.");
+        {
+            throw new ReglaNegocioException(
+                "La derivación no puede exceder 200 caracteres."
+            );
+        }
 
         if (solicitud.AlumnoId.HasValue)
+        {
             await _usuarios.ObtenerAlumnoAsync(solicitud.AlumnoId.Value);
+        }
 
         var urgencia = await _urgencias.AgregarAsync(
             new Urgencia
@@ -147,18 +167,22 @@ public class AtencionesServicio
             );
         }
 
-        return Mapear(urgencia);
+        return await MapearAsync(urgencia);
     }
 
     public async Task<IReadOnlyList<UrgenciaDto>> ListarUrgenciasAsync()
     {
         var lista = await _urgencias.ListarAsync();
+        var resultado = new List<UrgenciaDto>();
 
-        return lista
+        foreach (var urgencia in lista
             .OrderByDescending(u => u.Fecha)
-            .Take(100)
-            .Select(Mapear)
-            .ToList();
+            .Take(100))
+        {
+            resultado.Add(await MapearAsync(urgencia));
+        }
+
+        return resultado;
     }
 
     public async Task<IReadOnlyList<UrgenciaDto>> MisUrgenciasAsync(
@@ -168,10 +192,14 @@ public class AtencionesServicio
             u => u.AlumnoId == alumno.Id
         );
 
-        return lista
-            .OrderByDescending(u => u.Fecha)
-            .Select(Mapear)
-            .ToList();
+        var resultado = new List<UrgenciaDto>();
+
+        foreach (var urgencia in lista.OrderByDescending(u => u.Fecha))
+        {
+            resultado.Add(await MapearAsync(urgencia));
+        }
+
+        return resultado;
     }
 
     private static void Exigir(
@@ -195,28 +223,34 @@ public class AtencionesServicio
             : texto.Trim();
     }
 
-    private static PrimerosAuxiliosDto Mapear(
+    private async Task<PrimerosAuxiliosDto> MapearAsync(
         AtencionPrimerosAuxilios atencion)
     {
+        var medico = await _usuarios.ObtenerAsync(atencion.MedicoId);
+
         return new PrimerosAuxiliosDto(
             atencion.Id,
             atencion.Fecha,
             atencion.Lugar,
             atencion.Motivo,
             atencion.AtencionBrindada,
-            atencion.AlumnoId
+            atencion.AlumnoId,
+            medico?.NombreCompleto ?? "Personal médico"
         );
     }
 
-    private static UrgenciaDto Mapear(Urgencia urgencia)
+    private async Task<UrgenciaDto> MapearAsync(Urgencia urgencia)
     {
+        var medico = await _usuarios.ObtenerAsync(urgencia.MedicoId);
+
         return new UrgenciaDto(
             urgencia.Id,
             urgencia.Fecha,
             urgencia.Triage.ToString(),
             urgencia.DiagnosticoPreliminar,
             urgencia.Derivacion,
-            urgencia.AlumnoId
+            urgencia.AlumnoId,
+            medico?.NombreCompleto ?? "Personal médico"
         );
     }
 }

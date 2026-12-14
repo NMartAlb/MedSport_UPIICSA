@@ -1,7 +1,5 @@
-
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
-
 using ServiciosEstudiantiles.Aplicacion.Actividades;
 using ServiciosEstudiantiles.Aplicacion.Asistencias;
 using ServiciosEstudiantiles.Aplicacion.Auditoria;
@@ -44,6 +42,7 @@ public static class RegistroDeServicios
         servicios.AddSingleton(TimeProvider.System);
         servicios.AddScoped<AutenticacionServicio>();
         servicios.AddScoped<UsuarioServicio>();
+        servicios.AddScoped<PerfilAlumnoServicio>();
         servicios.AddScoped<ActividadServicio>();
         servicios.AddScoped<CoachDeporteServicio>();
         servicios.AddScoped<InscripcionServicio>();

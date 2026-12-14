@@ -40,10 +40,13 @@ public record ValoracionDto(
     decimal? Imc,
     string Resultado,
     string? Observaciones,
-    string Medico
+    string Medico,
+    bool PuedeEditar
 );
 
-/// Valoración médica: el personal médico registra y edita; el alumno consulta sus reportes.
+/// Valoración médica: el personal médico registra y edita sus propias valoraciones.
+/// El historial es compartido entre personal médico autorizado y el alumno consulta
+/// sus propios reportes.
 public class ValoracionServicio
 {
     private readonly IValoracionRepositorio _valoraciones;
@@ -93,7 +96,10 @@ public class ValoracionServicio
             PresionArterial = Normalizar(solicitud.PresionArterial),
             FrecuenciaCardiaca = solicitud.FrecuenciaCardiaca,
             TemperaturaC = solicitud.TemperaturaC,
-            Imc = CalcularImc(solicitud.PesoKg, solicitud.EstaturaCm),
+            Imc = CalcularImc(
+                solicitud.PesoKg,
+                solicitud.EstaturaCm
+            ),
 
             Resultado = solicitud.Resultado.Trim(),
             Observaciones = Normalizar(solicitud.Observaciones)
@@ -110,7 +116,7 @@ public class ValoracionServicio
             "Ya está disponible tu valoración médica."
         );
 
-        return await MapearAsync(valoracion);
+        return await MapearAsync(valoracion, medico.Id);
     }
 
     public async Task<ValoracionDto> EditarAsync(
@@ -123,7 +129,19 @@ public class ValoracionServicio
         )).FirstOrDefault();
 
         if (valoracion is null)
-            throw new ReglaNegocioException("No se encontró la valoración médica.");
+        {
+            throw new ReglaNegocioException(
+                "No se encontró la valoración médica."
+            );
+        }
+
+        // Un médico solo puede modificar las valoraciones que registró.
+        if (valoracion.MedicoId != medico.Id)
+        {
+            throw new AccesoDenegadoException(
+                "Solo el médico que registró esta valoración puede modificarla."
+            );
+        }
 
         ValidarDatos(
             solicitud.PesoKg,
@@ -140,6 +158,7 @@ public class ValoracionServicio
         valoracion.PresionArterial = Normalizar(solicitud.PresionArterial);
         valoracion.FrecuenciaCardiaca = solicitud.FrecuenciaCardiaca;
         valoracion.TemperaturaC = solicitud.TemperaturaC;
+
         valoracion.Imc = CalcularImc(
             solicitud.PesoKg,
             solicitud.EstaturaCm
@@ -156,12 +175,13 @@ public class ValoracionServicio
             $"Valoración {valoracion.Id}, alumno {valoracion.AlumnoId}"
         );
 
-        return await MapearAsync(valoracion);
+        return await MapearAsync(valoracion, medico.Id);
     }
 
     public async Task<IReadOnlyList<ValoracionDto>> MisValoracionesAsync(
         UsuarioActual alumno)
     {
+        // El alumno consulta sus propias valoraciones, sin permiso de edición.
         return await ListarDeAlumnoAsync(alumno.Id);
     }
 
@@ -177,11 +197,14 @@ public class ValoracionServicio
             $"Alumno {alumnoId}"
         );
 
-        return await ListarDeAlumnoAsync(alumnoId);
+        // Historial compartido: se muestran las valoraciones de todos los médicos.
+        // PuedeEditar solo será true para las del médico autenticado.
+        return await ListarDeAlumnoAsync(alumnoId, medico.Id);
     }
 
     private async Task<IReadOnlyList<ValoracionDto>> ListarDeAlumnoAsync(
-        int alumnoId)
+        int alumnoId,
+        int? medicoActualId = null)
     {
         var lista = await _valoraciones.BuscarAsync(
             v => v.AlumnoId == alumnoId
@@ -191,13 +214,17 @@ public class ValoracionServicio
 
         foreach (var valoracion in lista.OrderByDescending(v => v.Fecha))
         {
-            resultado.Add(await MapearAsync(valoracion));
+            resultado.Add(
+                await MapearAsync(valoracion, medicoActualId)
+            );
         }
 
         return resultado;
     }
 
-    private async Task<ValoracionDto> MapearAsync(Valoracion valoracion)
+    private async Task<ValoracionDto> MapearAsync(
+        Valoracion valoracion,
+        int? medicoActualId = null)
     {
         var medico = await _usuarios.ObtenerAsync(valoracion.MedicoId);
 
@@ -213,7 +240,9 @@ public class ValoracionServicio
             valoracion.Imc,
             valoracion.Resultado,
             valoracion.Observaciones,
-            medico?.NombreCompleto ?? "Personal médico"
+            medico?.NombreCompleto ?? "Personal médico",
+            medicoActualId.HasValue &&
+                valoracion.MedicoId == medicoActualId.Value
         );
     }
 
@@ -244,28 +273,60 @@ public class ValoracionServicio
         string? resultado,
         string? observaciones)
     {
-        if (pesoKg.HasValue && (pesoKg.Value <= 0 || pesoKg.Value > 999))
-            throw new ReglaNegocioException("El peso debe ser mayor que 0 y no exceder 999 kg.");
+        if (pesoKg.HasValue &&
+            (pesoKg.Value <= 0 || pesoKg.Value > 999))
+        {
+            throw new ReglaNegocioException(
+                "El peso debe ser mayor que 0 y no exceder 999 kg."
+            );
+        }
 
-        if (estaturaCm.HasValue && (estaturaCm.Value <= 0 || estaturaCm.Value > 300))
-            throw new ReglaNegocioException("La estatura debe ser mayor que 0 y no exceder 300 cm.");
+        if (estaturaCm.HasValue &&
+            (estaturaCm.Value <= 0 || estaturaCm.Value > 300))
+        {
+            throw new ReglaNegocioException(
+                "La estatura debe ser mayor que 0 y no exceder 300 cm."
+            );
+        }
 
         if (presionArterial?.Length > 20)
-            throw new ReglaNegocioException("La presión arterial no puede exceder 20 caracteres.");
+        {
+            throw new ReglaNegocioException(
+                "La presión arterial no puede exceder 20 caracteres."
+            );
+        }
 
         if (frecuenciaCardiaca.HasValue &&
-            (frecuenciaCardiaca.Value <= 0 || frecuenciaCardiaca.Value > 500))
-            throw new ReglaNegocioException("La frecuencia cardiaca debe estar entre 1 y 500.");
+            (frecuenciaCardiaca.Value <= 0 ||
+             frecuenciaCardiaca.Value > 500))
+        {
+            throw new ReglaNegocioException(
+                "La frecuencia cardiaca debe estar entre 1 y 500."
+            );
+        }
 
         if (temperaturaC.HasValue &&
             (temperaturaC.Value <= 0 || temperaturaC.Value > 100))
-            throw new ReglaNegocioException("La temperatura debe ser mayor que 0 y no exceder 100 °C.");
+        {
+            throw new ReglaNegocioException(
+                "La temperatura debe ser mayor que 0 y no exceder 100 °C."
+            );
+        }
 
-        if (string.IsNullOrWhiteSpace(resultado) || resultado.Trim().Length > 500)
-            throw new ReglaNegocioException("El resultado es obligatorio (máximo 500 caracteres).");
+        if (string.IsNullOrWhiteSpace(resultado) ||
+            resultado.Trim().Length > 500)
+        {
+            throw new ReglaNegocioException(
+                "El resultado es obligatorio (máximo 500 caracteres)."
+            );
+        }
 
         if ((observaciones?.Length ?? 0) > 1000)
-            throw new ReglaNegocioException("Las observaciones no pueden exceder 1000 caracteres.");
+        {
+            throw new ReglaNegocioException(
+                "Las observaciones no pueden exceder 1000 caracteres."
+            );
+        }
     }
 
     private static string? Normalizar(string? texto)

@@ -1,4 +1,3 @@
-
 import { api } from "../api.js";
 import { $, esc, mostrar, aviso, fecha, intentar, insignia } from "../ui.js";
 import { panelRevision, panelReportes, selectorAlumno, campanasHtml } from "./comun.js";
@@ -121,6 +120,11 @@ async function valoracion() {
       }
 
       function editarValoracion(v) {
+        if (!v.puedeEditar) {
+          aviso("No puedes modificar una valoración registrada por otro médico.");
+          return;
+        }
+
         valoracionEditando = v.id;
 
         f.pesoKg.value = v.pesoKg ?? "";
@@ -221,9 +225,11 @@ function tarjetaValoracion(v) {
     <article class="tarjeta">
       <div class="fila-formulario">
         <strong>${fecha(v.fecha)}</strong>
-        <button type="button" data-editar="${v.id}">
-          Editar valoración
-        </button>
+        ${v.puedeEditar
+          ? `<button type="button" data-editar="${v.id}">
+               Editar valoración
+             </button>`
+          : ""}
       </div>
 
       <div class="fila-formulario">
@@ -248,7 +254,7 @@ function tarjetaValoracion(v) {
         ? `<p><strong>Observaciones:</strong></p><p>${esc(v.observaciones)}</p>`
         : ""}
 
-      <p class="vacio">Personal médico: ${esc(v.medico ?? "Personal médico")}</p>
+      <p class="vacio">Médico responsable: ${esc(v.medico ?? "Personal médico")}</p>
     </article>`;
 }
 
@@ -277,9 +283,9 @@ async function expediente() {
             <select name="sangre"><option value="">Sin dato</option>
               ${TIPOS_SANGRE.map((t) => `<option value="${t}" ${e.tipoSangre === t ? "selected" : ""}>${t}</option>`).join("")}
             </select></label>
-          <label>Antecedentes alérgicos <textarea name="alergicos" maxlength="1000">${esc(e.antecedentesAlergicos)}</textarea></label>
-          <label>Antecedentes crónicos <textarea name="cronicos" maxlength="1000">${esc(e.antecedentesCronicos)}</textarea></label>
-          <label>Antecedentes patológicos <textarea name="patologicos" maxlength="1000">${esc(e.antecedentesPatologicos)}</textarea></label>
+          <label>Antecedentes alérgicos <textarea name="alergicos" maxlength="1000">${esc(e.antecedentesAlergicos ?? "")}</textarea></label>
+          <label>Antecedentes crónicos <textarea name="cronicos" maxlength="1000">${esc(e.antecedentesCronicos ?? "")}</textarea></label>
+          <label>Antecedentes patológicos <textarea name="patologicos" maxlength="1000">${esc(e.antecedentesPatologicos ?? "")}</textarea></label>
           <button type="submit">Guardar expediente</button>
         </form>
 
@@ -295,7 +301,9 @@ async function expediente() {
         </form>
 
         <h3>Historial de consultas</h3>
-        ${e.consultas.map((c) => `<article class="tarjeta"><strong>${fecha(c.fecha)}</strong> — ${esc(c.motivo)}
+        ${e.consultas.map((c) => `<article class="tarjeta">
+            <strong>${fecha(c.fecha)}</strong> — ${esc(c.motivo)}
+            <p><strong>Médico responsable:</strong> ${esc(c.medico ?? "Personal médico")}</p>
             ${c.esLesionDeportiva ? insignia("Pendiente").replace("Pendiente", "Lesión deportiva") : ""}
             ${c.diagnostico ? `<p>${esc(c.diagnostico)}</p>` : ""}
             ${c.entregas.length ? `<ul>${c.entregas.map((x) => `<li>${esc(x.descripcion)} × ${x.cantidad}</li>`).join("")}</ul>` : ""}
@@ -305,6 +313,7 @@ async function expediente() {
         ev.preventDefault();
         const f = ev.target.elements;
         let listo = false;
+
         await intentar(async () => {
           await api.put(`/api/servicio-medico/expedientes/${alumno.id}`, {
             tipoSangre: f.sangre.value || null,
@@ -312,8 +321,10 @@ async function expediente() {
             antecedentesCronicos: f.cronicos.value,
             antecedentesPatologicos: f.patologicos.value,
           });
+
           listo = true;
         });
+
         if (listo) {
           aviso("Expediente guardado.");
           await cargar(alumno);
@@ -324,6 +335,7 @@ async function expediente() {
         ev.preventDefault();
         const f = ev.target.elements;
         let listo = false;
+
         await intentar(async () => {
           await api.post(`/api/servicio-medico/expedientes/${alumno.id}/consultas`, {
             motivo: f.motivo.value,
@@ -332,8 +344,10 @@ async function expediente() {
             generaAusencia: f.ausencia.checked,
             entregas: parsearEntregas(f.entregas.value),
           });
+
           listo = true;
         });
+
         if (listo) {
           aviso("Consulta registrada.");
           await cargar(alumno);
@@ -346,6 +360,7 @@ async function expediente() {
 // ---------- Primeros auxilios ----------
 async function primerosAuxilios() {
   const lista = await api.get("/api/servicio-medico/primeros-auxilios");
+
   mostrar(`<h2>Bitácora de primeros auxilios</h2>
     <form id="form-pa" class="tarjeta">
       <div id="buscador"></div>
@@ -357,22 +372,45 @@ async function primerosAuxilios() {
       <label>Atención brindada <textarea name="atencion" maxlength="500" required></textarea></label>
       <button type="submit">Registrar</button>
     </form>
-    <div class="tabla-envoltura"><table><thead><tr><th>Fecha</th><th>Lugar</th><th>Motivo</th><th>Atención</th></tr></thead><tbody>
-      ${lista.map((a) => `<tr><td>${fecha(a.fecha)}</td><td>${esc(a.lugar)}</td><td>${esc(a.motivo)}</td><td>${esc(a.atencionBrindada)}</td></tr>`).join("")}
-    </tbody></table></div>`);
+    <div class="tabla-envoltura"><table>
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Lugar</th>
+          <th>Motivo</th>
+          <th>Atención</th>
+          <th>Médico responsable</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${lista.map((a) => `<tr>
+          <td>${fecha(a.fecha)}</td>
+          <td>${esc(a.lugar)}</td>
+          <td>${esc(a.motivo)}</td>
+          <td>${esc(a.atencionBrindada)}</td>
+          <td>${esc(a.medico ?? "Personal médico")}</td>
+        </tr>`).join("")}
+      </tbody>
+    </table></div>`);
 
   const buscador = selectorAlumno($("#buscador"));
+
   $("#form-pa").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target.elements;
     let listo = false;
+
     await intentar(async () => {
       await api.post("/api/servicio-medico/primeros-auxilios", {
-        lugar: f.lugar.value, motivo: f.motivo.value, atencionBrindada: f.atencion.value,
+        lugar: f.lugar.value,
+        motivo: f.motivo.value,
+        atencionBrindada: f.atencion.value,
         alumnoId: buscador.obtener()?.id ?? null,
       });
+
       listo = true;
     });
+
     if (listo) {
       aviso("Atención registrada.");
       await primerosAuxilios();
@@ -383,34 +421,67 @@ async function primerosAuxilios() {
 // ---------- Urgencias ----------
 async function urgencias() {
   const lista = await api.get("/api/servicio-medico/urgencias");
+
   mostrar(`<h2>Urgencias</h2>
     <form id="form-urgencia" class="tarjeta">
       <div id="buscador"></div>
       <p class="vacio">Elegir un alumno es opcional.</p>
       <div class="fila-formulario">
         <label>Nivel de triage
-          <select name="triage"><option value="Verde">Verde (no urgente)</option><option value="Amarillo">Amarillo (urgente)</option><option value="Rojo">Rojo (emergencia)</option></select></label>
-        <label>Derivación a hospital (si aplica) <input name="derivacion" maxlength="200"></label>
+          <select name="triage">
+            <option value="Verde">Verde (no urgente)</option>
+            <option value="Amarillo">Amarillo (urgente)</option>
+            <option value="Rojo">Rojo (emergencia)</option>
+          </select>
+        </label>
+        <label>Derivación a hospital (si aplica)
+          <input name="derivacion" maxlength="200">
+        </label>
       </div>
-      <label>Diagnóstico preliminar <textarea name="diagnostico" maxlength="500" required></textarea></label>
+      <label>Diagnóstico preliminar
+        <textarea name="diagnostico" maxlength="500" required></textarea>
+      </label>
       <button type="submit">Registrar urgencia</button>
     </form>
-    <div class="tabla-envoltura"><table><thead><tr><th>Fecha</th><th>Triage</th><th>Diagnóstico preliminar</th><th>Derivación</th></tr></thead><tbody>
-      ${lista.map((u) => `<tr><td>${fecha(u.fecha)}</td><td>${esc(u.triage)}</td><td>${esc(u.diagnosticoPreliminar)}</td><td>${esc(u.derivacion ?? "—")}</td></tr>`).join("")}
-    </tbody></table></div>`);
+    <div class="tabla-envoltura"><table>
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Triage</th>
+          <th>Diagnóstico preliminar</th>
+          <th>Derivación</th>
+          <th>Médico responsable</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${lista.map((u) => `<tr>
+          <td>${fecha(u.fecha)}</td>
+          <td>${esc(u.triage)}</td>
+          <td>${esc(u.diagnosticoPreliminar)}</td>
+          <td>${esc(u.derivacion ?? "—")}</td>
+          <td>${esc(u.medico ?? "Personal médico")}</td>
+        </tr>`).join("")}
+      </tbody>
+    </table></div>`);
 
   const buscador = selectorAlumno($("#buscador"));
+
   $("#form-urgencia").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target.elements;
     let listo = false;
+
     await intentar(async () => {
       await api.post("/api/servicio-medico/urgencias", {
-        triage: f.triage.value, diagnosticoPreliminar: f.diagnostico.value,
-        derivacion: f.derivacion.value || null, alumnoId: buscador.obtener()?.id ?? null,
+        triage: f.triage.value,
+        diagnosticoPreliminar: f.diagnostico.value,
+        derivacion: f.derivacion.value || null,
+        alumnoId: buscador.obtener()?.id ?? null,
       });
+
       listo = true;
     });
+
     if (listo) {
       aviso("Urgencia registrada.");
       await urgencias();
@@ -422,6 +493,7 @@ async function urgencias() {
 async function campanas() {
   const hoy = new Date().toISOString().slice(0, 10);
   const lista = await api.get("/api/campanas");
+
   mostrar(`<h2>Campañas de salud</h2>
     <form id="form-campana" class="tarjeta">
       <label>Título <input name="titulo" maxlength="100" required></label>
@@ -438,12 +510,18 @@ async function campanas() {
     e.preventDefault();
     const f = e.target.elements;
     let listo = false;
+
     await intentar(async () => {
       await api.post("/api/campanas", {
-        titulo: f.titulo.value, descripcion: f.descripcion.value, fechaInicio: f.inicio.value, fechaFin: f.fin.value,
+        titulo: f.titulo.value,
+        descripcion: f.descripcion.value,
+        fechaInicio: f.inicio.value,
+        fechaFin: f.fin.value,
       });
+
       listo = true;
     });
+
     if (listo) {
       aviso("Campaña publicada.");
       await campanas();
@@ -452,7 +530,11 @@ async function campanas() {
 }
 
 export const secciones = [
-  { id: "documentos", titulo: "Documentos de nuevo ingreso", mostrar: () => panelRevision("Documentos de nuevo ingreso") },
+  {
+    id: "documentos",
+    titulo: "Documentos de nuevo ingreso",
+    mostrar: () => panelRevision("Documentos de nuevo ingreso")
+  },
   { id: "valoracion", titulo: "Valoración médica", mostrar: valoracion },
   { id: "expediente", titulo: "Expediente", mostrar: expediente },
   { id: "auxilios", titulo: "Primeros auxilios", mostrar: primerosAuxilios },
