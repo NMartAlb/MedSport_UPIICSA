@@ -247,22 +247,61 @@ export async function panelReportes() {
   if (inicial) pintarReporte(inicial);
 }
 
+
 function pintarReporte(r) {
   const tabla = (titulo, filas) => `<h3>${esc(titulo)}</h3>` + (filas.length
     ? `<div class="tabla-envoltura"><table><thead><tr><th>Concepto</th><th>Cantidad</th></tr></thead><tbody>${filas.map((f) => `<tr><td>${esc(f.etiqueta)}</td><td>${f.cantidad}</td></tr>`).join("")}</tbody></table></div>`
     : `<p class="vacio">Sin registros en este periodo.</p>`);
 
+  const actividad = r.actividadPorMedico || [];
+
+  const tablaMedicos = actividad.length
+    ? `<div class="tabla-envoltura">
+        <table>
+          <thead>
+            <tr>
+              <th>Médico</th>
+              <th>Consultas</th>
+              <th>Valoraciones</th>
+              <th>Primeros auxilios</th>
+              <th>Urgencias</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${actividad.map((m) => `
+              <tr>
+                <td>${esc(m.medico)}</td>
+                <td>${m.consultas}</td>
+                <td>${m.valoraciones}</td>
+                <td>${m.primerosAuxilios}</td>
+                <td>${m.urgencias}</td>
+                <td><strong>${m.total}</strong></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>`
+    : `<p class="vacio">Sin actividad médica registrada en este periodo.</p>`;
+
   $("#resultado-reporte").innerHTML = `
     <p>Periodo: <strong>${esc(r.periodo)}</strong> (${esc(r.desde)} a ${esc(r.hasta)})</p>
+
     <div class="rejilla">
       <div class="dato">Volumen de atención<strong>${r.volumenAtencion}</strong></div>
       <div class="dato">Consultas<strong>${r.totalConsultas}</strong></div>
+      <div class="dato">Valoraciones<strong>${r.totalValoraciones}</strong></div>
       <div class="dato">Lesiones deportivas<strong>${r.lesionesDeportivas}</strong></div>
       <div class="dato">Ausencias por salud<strong>${r.ausenciasPorSalud}</strong></div>
       <div class="dato">Primeros auxilios<strong>${r.totalPrimerosAuxilios}</strong></div>
       <div class="dato">Urgencias<strong>${r.totalUrgencias}</strong></div>
     </div>
+
+    <h3>Actividad por médico</h3>
+    ${tablaMedicos}
+
     ${tabla("Consultas por motivo", r.consultasPorMotivo)}
     ${tabla("Primeros auxilios por motivo", r.primerosAuxiliosPorMotivo)}
-    ${tabla("Urgencias por nivel de triage", r.urgenciasPorTriage)}`;
+    ${tabla("Urgencias por nivel de triage", r.urgenciasPorTriage)}
+  `;
 }
